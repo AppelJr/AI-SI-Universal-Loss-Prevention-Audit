@@ -1,0 +1,49 @@
+name: 5D Diamond Core — Audit Evidence Gate
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "src/ulpa/contracts.py"
+      - "src/ulpa/diamond.py"
+      - "src/ulpa/ledger.py"
+      - "tests/**"
+      - ".github/workflows/diamond-core.yml"
+  pull_request:
+    paths:
+      - "src/ulpa/contracts.py"
+      - "src/ulpa/diamond.py"
+      - "src/ulpa/ledger.py"
+      - "tests/**"
+      - ".github/workflows/diamond-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: Five-dimension invocation evidence gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact SHA-256 revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
+          if git -C "$GITHUB_WORKSPACE" config --get-regexp '^http\.extraheader$' >/dev/null 2>&1; then
+            git -C "$GITHUB_WORKSPACE" config --unset-all http.extraheader
+          fi
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Verify five-dimension gate and cost calculations
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -p "test_diamond_pricing.py" -v

@@ -24,6 +24,7 @@ The event contract is allowlist-based and rejects unknown/content-bearing fields
 - Aggregate only after each included invocation independently passes verification.
 - Aggregate evidence cannot verify an individual invocation.
 - Cost requires provider billing evidence; token arithmetic is insufficient.
+- Billed cost records require a provider billing export or signed provider record reference; published list-price estimates use a separate type.
 - Retry counts are not a proxy for discarded/corrected tokens.
 - Preserve exact provider model identifiers; no silent alias normalization.
 - Missing values remain null with explicit evidence status.
@@ -31,11 +32,13 @@ The event contract is allowlist-based and rejects unknown/content-bearing fields
 ## Implementation
 - `src/ulpa/contracts.py`: strict metadata-only event contract.
 - `src/ulpa/ledger.py`: append-only JSONL hash-chain ledger.
+- `src/ulpa/diamond.py`: fail-closed identity, temporal, context, provenance, and authority gate for invocation-level claims.
+- `src/ulpa/pricing.py`: exact-model input/output list-price calculator; estimates remain separate from billed costs.
 - `src/ulpa/provider.py`: **Provider Verification Adapter Interface v1.0.1** (read-only; no concrete provider connected).
 - `tests/test_provider_adapter.py`: common acceptance-test skeleton for the adapter contract.
 - `tests/`: standard-library tests.
 
-Run: `python -m unittest discover -s tests -v`
+Run: `PYTHONPATH=src python -m unittest discover -s tests -v`
 
 ## Provider Verification Adapter Interface v1.0.1
 
@@ -49,6 +52,14 @@ Hard rules enforced by the interface:
 - Content-bearing fields are rejected.
 - Zero is only permitted when actually measured; null is never coerced to zero.
 - No silent model-identifier normalization.
+
+### Verified model comparison and price estimates
+
+`HashChainLedger.verified_model_comparison(rate_cards=...)` includes only events that pass the five dimensions in order: identity, timestamp validity, model context, invocation-level provenance, and verified evidence status. Aggregate-only evidence is excluded, and the report counts excluded records rather than treating unknown values as zero. It reports exact provider/model identifiers, token/reply/retry totals, outcomes, and billed costs by currency; it does not invent an overall quality ranking.
+
+`RateCard.calculate()` computes a **published list-price estimate** from verified input/output token counts and a dated HTTPS source. A missing token count makes the total incomplete. Comparisons can show the published input/output price per million tokens and calculate list-price estimates from each verified invocation. Estimates remain separate from provider-billed cost and are never counted as verified charges. Rate cards must be populated from official provider pricing documentation; the repository currently ships no provider rates and does not scrape pricing pages.
+
+GitHub Copilot's documented usage-metrics API provides daily or 28-day reports and AI-credit usage, but AI credits are not broken down by feature, model, or billing total. Those aggregate reports cannot verify per-turn token counts or costs and must not be mixed into the invocation-level comparison. See [Copilot usage metrics API fields](https://docs.github.com/en/copilot/reference/copilot-usage-metrics/metrics-api-fields).
 
 ### Outstanding production blockers
 

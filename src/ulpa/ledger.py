@@ -7,9 +7,11 @@ import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 
 from .contracts import AuditEvent
+from .diamond import verify_invocation
+from .pricing import RateCard
 
 _GENESIS = "0" * 64
 _LOCK = threading.RLock()
@@ -102,3 +104,110 @@ class HashChainLedger:
                 for line in stream:
                     yield json.loads(line)
         return generate()
+
+    def verified_model_comparison(
+        self, rate_cards: Mapping[tuple[str, str], RateCard] | None = None
+    ) -> dict[str, Any]:
+        """Return invocation-level comparisons; estimates and aggregate evidence are excluded."""
+        state = self.verify()
+        if not state.valid:
+            raise LedgerVerificationError("; ".join(state.errors))
+
+        groups: dict[tuple[str, str], dict[str, Any]] = {}
+        excluded_by_dimension: dict[str, int] = {}
+        excluded_events = 0
+        numeric_fields = (
+            "input_tokens", "output_tokens", "cached_input_tokens",
+            "discarded_tokens", "correction_tokens", "reply_count", "retry_count",
+        )
+        for line_number, entry in enumerate(self.iter_entries(), 1):
+            payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash"}}
+            try:
+                event = AuditEvent.from_mapping(payload)
+            except (TypeError, ValueError) as exc:
+                raise LedgerVerificationError(f"line {line_number}: invalid audit event: {exc}") from exc
+            decision = verify_invocation(event)
+            if not decision.accepted:
+                excluded_events += 1
+                dimension = decision.failed_dimension.value if decision.failed_dimension else "unknown"
+                excluded_by_dimension[dimension] = excluded_by_dimension.get(dimension, 0) + 1
+                continue
+
+            key = (event.provider, event.model)
+            group = groups.setdefault(key, {
+                "provider": event.provider,
+                "model": event.model,
+                "verified_invocations": 0,
+                "outcomes": {},
+                "known_totals": {field: 0 for field in numeric_fields},
+                "complete_totals": {field: None for field in numeric_fields},
+                "measured_invocations": {field: 0 for field in numeric_fields},
+                "unknown_invocations": {field: 0 for field in numeric_fields},
+                "cost_microunits_by_currency": {},
+                "cost_unknown_invocations": 0,
+                "cost_total_complete": False,
+                "published_list_price": _list_price_summary(rate_cards.get(key) if rate_cards else None),
+            })
+            group["verified_invocations"] += 1
+            outcome = event.invocation_status.value
+            group["outcomes"][outcome] = group["outcomes"].get(outcome, 0) + 1
+            for field in numeric_fields:
+                value = getattr(event, field)
+                if value is None:
+                    group["unknown_invocations"][field] += 1
+                else:
+                    group["known_totals"][field] += value
+                    group["measured_invocations"][field] += 1
+
+            if event.cost_microunits is None:
+                group["cost_unknown_invocations"] += 1
+            else:
+                currency = event.currency
+                group["cost_microunits_by_currency"][currency] = (
+                    group["cost_microunits_by_currency"].get(currency, 0)
+                    + event.cost_microunits
+                )
+            rate_card = rate_cards.get(key) if rate_cards else None
+            if rate_card is not None:
+                estimate = rate_card.calculate(event)
+                price_summary = group["published_list_price"]
+                if estimate.complete:
+                    price_summary["complete_invocations"] += 1
+                    price_summary["known_total_microunits"] += estimate.total_microunits
+                else:
+                    price_summary["incomplete_invocations"] += 1
+
+        results = list(groups.values())
+        results.sort(key=lambda result: (result["provider"], result["model"]))
+        for result in results:
+            for field, unknown in result["unknown_invocations"].items():
+                if unknown == 0:
+                    result["complete_totals"][field] = result["known_totals"][field]
+            result["cost_total_complete"] = result["cost_unknown_invocations"] == 0
+            price_summary = result["published_list_price"]
+            if price_summary is not None and price_summary["incomplete_invocations"] == 0:
+                price_summary["total_microunits"] = price_summary["known_total_microunits"]
+        return {
+            "models": results,
+            "excluded_events": excluded_events,
+            "excluded_by_dimension": excluded_by_dimension,
+            "ranking": None,
+        }
+
+
+def _list_price_summary(rate_card: RateCard | None) -> dict[str, Any] | None:
+    if rate_card is None:
+        return None
+    return {
+        "basis": "PUBLISHED_LIST_PRICE_ESTIMATE",
+        "currency": rate_card.currency,
+        "input_microunits_per_million": rate_card.input_microunits_per_million,
+        "output_microunits_per_million": rate_card.output_microunits_per_million,
+        "source_url": rate_card.source_url,
+        "effective_at": rate_card.effective_at,
+        "retrieved_at": rate_card.retrieved_at,
+        "complete_invocations": 0,
+        "incomplete_invocations": 0,
+        "known_total_microunits": 0,
+        "total_microunits": None,
+    }

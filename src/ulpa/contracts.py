@@ -24,11 +24,24 @@ class InvocationStatus(StrEnum):
     NOT_RUN = "NOT_RUN"
 
 
+class EvidenceGranularity(StrEnum):
+    INVOCATION = "INVOCATION"
+    AGGREGATE = "AGGREGATE"
+    BILLING_PERIOD = "BILLING_PERIOD"
+
+
+class BillingEvidenceKind(StrEnum):
+    PROVIDER_BILLING_EXPORT = "PROVIDER_BILLING_EXPORT"
+    SIGNED_PROVIDER_RECORD = "SIGNED_PROVIDER_RECORD"
+
+
 _ALLOWED = frozenset({
     "schema_version", "event_id", "observed_at", "invocation_ref", "question_ref",
     "provider", "model", "event_type", "invocation_status", "evidence_status",
     "input_tokens", "output_tokens", "cached_input_tokens", "discarded_tokens",
-    "correction_tokens", "cost_microunits", "currency", "measurement_source", "evidence_ref",
+    "correction_tokens", "reply_count", "retry_count", "cost_microunits", "currency",
+    "measurement_source", "evidence_ref", "evidence_granularity",
+    "billing_evidence_kind", "billing_evidence_ref",
 })
 _SENSITIVE = frozenset({
     "prompt", "completion", "response", "request", "messages", "message", "content",
@@ -68,10 +81,15 @@ class AuditEvent:
     cached_input_tokens: int | None = None
     discarded_tokens: int | None = None
     correction_tokens: int | None = None
+    reply_count: int | None = None
+    retry_count: int | None = None
     cost_microunits: int | None = None
     currency: str | None = None
     measurement_source: str | None = None
     evidence_ref: str | None = None
+    evidence_granularity: EvidenceGranularity | None = None
+    billing_evidence_kind: BillingEvidenceKind | None = None
+    billing_evidence_ref: str | None = None
     schema_version: str = "ulpa.event/1.0"
 
     def __post_init__(self) -> None:
@@ -81,12 +99,26 @@ class AuditEvent:
             raise ValueError("event_id must be a UUID") from exc
         _opaque_ref(self.invocation_ref, "invocation_ref")
         _opaque_ref(self.question_ref, "question_ref")
-        if not self.provider or len(self.provider) > 128:
+        if not isinstance(self.provider, str) or not self.provider or len(self.provider) > 128:
             raise ValueError("provider must be a non-empty exact provider identifier")
-        if not self.model or len(self.model) > 256:
+        if not isinstance(self.model, str) or not self.model or len(self.model) > 256:
             raise ValueError("model must be a non-empty exact model identifier")
+        if not isinstance(self.event_type, str) or not self.event_type or len(self.event_type) > 128:
+            raise ValueError("event_type must be a non-empty event identifier")
         if self.schema_version != "ulpa.event/1.0":
             raise ValueError("unsupported schema_version")
+        if not isinstance(self.invocation_status, InvocationStatus):
+            raise ValueError("invocation_status must be a supported status")
+        if not isinstance(self.evidence_status, EvidenceStatus):
+            raise ValueError("evidence_status must be a supported status")
+        if self.evidence_granularity is not None and not isinstance(
+            self.evidence_granularity, EvidenceGranularity
+        ):
+            raise ValueError("evidence_granularity must be a supported granularity")
+        if self.billing_evidence_kind is not None and not isinstance(
+            self.billing_evidence_kind, BillingEvidenceKind
+        ):
+            raise ValueError("billing_evidence_kind must be a supported billing source")
         try:
             stamp = datetime.fromisoformat(self.observed_at.replace("Z", "+00:00"))
         except (ValueError, AttributeError) as exc:
@@ -94,16 +126,57 @@ class AuditEvent:
         if stamp.tzinfo is None:
             raise ValueError("observed_at must include timezone")
         for field in ("input_tokens", "output_tokens", "cached_input_tokens",
-                      "discarded_tokens", "correction_tokens", "cost_microunits"):
+                      "discarded_tokens", "correction_tokens", "reply_count",
+                      "retry_count", "cost_microunits"):
             _count(getattr(self, field), field)
+        if self.measurement_source is not None and (
+            not isinstance(self.measurement_source, str)
+            or not self.measurement_source
+            or len(self.measurement_source) > 256
+        ):
+            raise ValueError("measurement_source must be a non-empty identifier <=256 chars")
+        if self.evidence_ref is not None and (
+            not isinstance(self.evidence_ref, str)
+            or not self.evidence_ref
+            or len(self.evidence_ref) > 512
+        ):
+            raise ValueError("evidence_ref must be a non-empty reference <=512 chars")
         if self.currency is not None and (
             len(self.currency) != 3 or not self.currency.isalpha() or self.currency.upper() != self.currency
         ):
             raise ValueError("currency must be a three-letter uppercase code or null")
         if self.cost_microunits is not None and self.currency is None:
             raise ValueError("cost requires explicit currency")
-        if (self.discarded_tokens is not None or self.correction_tokens is not None) and not self.measurement_source:
-            raise ValueError("discarded/correction counts require a measurement_source")
+        if self.cost_microunits is not None and (
+            self.billing_evidence_kind is None or not self.billing_evidence_ref
+        ):
+            raise ValueError("billed cost requires billing evidence kind and reference")
+        if self.cost_microunits is None and (
+            self.billing_evidence_kind is not None or self.billing_evidence_ref is not None
+        ):
+            raise ValueError("billing evidence cannot be attached without a billed cost")
+        if self.billing_evidence_ref is not None and (
+            not isinstance(self.billing_evidence_ref, str)
+            or not self.billing_evidence_ref
+            or len(self.billing_evidence_ref) > 512
+        ):
+            raise ValueError("billing_evidence_ref must be a non-empty reference <=512 chars")
+        measured_fields = (
+            self.input_tokens, self.output_tokens, self.cached_input_tokens,
+            self.discarded_tokens, self.correction_tokens, self.reply_count,
+            self.retry_count, self.cost_microunits,
+        )
+        if any(value is not None for value in measured_fields):
+            if not self.measurement_source or not self.evidence_ref:
+                raise ValueError("measured values require measurement_source and evidence_ref")
+        if self.evidence_status == EvidenceStatus.VERIFIED and (
+            self.evidence_granularity != EvidenceGranularity.INVOCATION
+        ):
+            raise ValueError("verified invocation events require INVOCATION evidence_granularity")
+        if self.evidence_status == EvidenceStatus.VERIFIED and (
+            not self.measurement_source or not self.evidence_ref
+        ):
+            raise ValueError("verified events require measurement_source and evidence_ref")
 
     @classmethod
     def from_mapping(cls, data: dict[str, Any]) -> "AuditEvent":
@@ -123,6 +196,10 @@ class AuditEvent:
         values = dict(data)
         values["invocation_status"] = InvocationStatus(values["invocation_status"])
         values["evidence_status"] = EvidenceStatus(values["evidence_status"])
+        if values.get("evidence_granularity") is not None:
+            values["evidence_granularity"] = EvidenceGranularity(values["evidence_granularity"])
+        if values.get("billing_evidence_kind") is not None:
+            values["billing_evidence_kind"] = BillingEvidenceKind(values["billing_evidence_kind"])
         return cls(**values)
 
     def to_mapping(self) -> dict[str, Any]:
@@ -134,8 +211,16 @@ class AuditEvent:
             "evidence_status": self.evidence_status.value, "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens, "cached_input_tokens": self.cached_input_tokens,
             "discarded_tokens": self.discarded_tokens, "correction_tokens": self.correction_tokens,
+            "reply_count": self.reply_count, "retry_count": self.retry_count,
             "cost_microunits": self.cost_microunits, "currency": self.currency,
             "measurement_source": self.measurement_source, "evidence_ref": self.evidence_ref,
+            "evidence_granularity": (
+                self.evidence_granularity.value if self.evidence_granularity is not None else None
+            ),
+            "billing_evidence_kind": (
+                self.billing_evidence_kind.value if self.billing_evidence_kind is not None else None
+            ),
+            "billing_evidence_ref": self.billing_evidence_ref,
         }
 
     @staticmethod

@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
 
+from .contracts import EvidenceGranularity
+
 
 class EvidenceStatus(StrEnum):
     VERIFIED = "VERIFIED"
@@ -25,12 +27,6 @@ class InvocationStatus(StrEnum):
     UNVERIFIABLE = "UNVERIFIABLE"
     PENDING = "PENDING"
     NOT_RUN = "NOT_RUN"
-
-
-class EvidenceGranularity(StrEnum):
-    INVOCATION = "INVOCATION"
-    AGGREGATE = "AGGREGATE"
-    BILLING_PERIOD = "BILLING_PERIOD"
 
 
 class EvidenceSourceKind(StrEnum):
