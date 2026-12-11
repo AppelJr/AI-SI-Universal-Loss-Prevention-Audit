@@ -2,11 +2,12 @@ name: 5D Diamond Core — Audit Evidence Gate
 
 on:
   push:
-    branches: ["main"]
+    branches: ["**"]
     paths:
       - "src/ulpa/contracts.py"
       - "src/ulpa/diamond.py"
       - "src/ulpa/ledger.py"
+      - "src/ulpa/runtime.py"
       - "tests/**"
       - ".github/workflows/diamond-core.yml"
   pull_request:
@@ -14,6 +15,7 @@ on:
       - "src/ulpa/contracts.py"
       - "src/ulpa/diamond.py"
       - "src/ulpa/ledger.py"
+      - "src/ulpa/runtime.py"
       - "tests/**"
       - ".github/workflows/diamond-core.yml"
   workflow_dispatch:
@@ -21,13 +23,17 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: diamond-core-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   contract:
     name: Five-dimension invocation evidence gate
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Fetch exact SHA-256 revision
+      - name: Fetch exact SHA-256 revision without workspace cleanup
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -45,5 +51,9 @@ jobs:
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
 
-      - name: Verify five-dimension gate and cost calculations
-        run: PYTHONPATH=src python3 -m unittest discover -s tests -p "test_diamond_pricing.py" -v
+      - name: Verify five-dimension gate and runtime invocation instrumentation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          PYTHONPATH=src python3 -m unittest discover -s tests -p "test_diamond_pricing.py" -v
+          PYTHONPATH=src python3 -m unittest discover -s tests -p "test_runtime.py" -v
