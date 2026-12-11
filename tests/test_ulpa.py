@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from ulpa.contracts import AuditEvent
+from ulpa.contracts import AuditEvent, EvidenceGranularity
 from ulpa.ledger import HashChainLedger
 
 
@@ -39,9 +39,21 @@ class ContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "currency"):
             event(cost_microunits=500)
 
+    def test_rejects_billed_cost_without_billing_evidence(self):
+        with self.assertRaisesRegex(ValueError, "billing evidence"):
+            event(cost_microunits=500, currency="USD")
+
     def test_rejects_discard_count_without_measurement_source(self):
         with self.assertRaisesRegex(ValueError, "measurement_source"):
             event(discarded_tokens=25)
+
+    def test_verified_event_requires_invocation_level_evidence(self):
+        with self.assertRaisesRegex(ValueError, "INVOCATION evidence_granularity"):
+            event(evidence_status="VERIFIED")
+
+    def test_retry_and_reply_counts_require_measurement_evidence(self):
+        with self.assertRaisesRegex(ValueError, "measurement_source and evidence_ref"):
+            event(retry_count=1)
 
     def test_null_is_preserved(self):
         self.assertIsNone(event().to_mapping()["input_tokens"])
@@ -69,6 +81,51 @@ class LedgerTests(unittest.TestCase):
             result = ledger.verify()
             self.assertFalse(result.valid)
             self.assertTrue(any("hash mismatch" in item for item in result.errors))
+
+    def test_model_comparison_only_counts_verified_invocation_evidence(self):
+        verified = event(
+            evidence_status="VERIFIED",
+            evidence_granularity=EvidenceGranularity.INVOCATION.value,
+            measurement_source="provider_usage_export",
+            evidence_ref="evidence_" + "c" * 32,
+            input_tokens=100,
+            output_tokens=20,
+            reply_count=1,
+            retry_count=1,
+            cost_microunits=125000,
+            currency="USD",
+            billing_evidence_kind="PROVIDER_BILLING_EXPORT",
+            billing_evidence_ref="invoice_" + "e" * 32,
+        )
+        pending = event(
+            evidence_status="PENDING",
+            measurement_source="runtime_meter",
+            evidence_ref="pending_" + "d" * 32,
+            input_tokens=999,
+            output_tokens=999,
+            retry_count=8,
+            cost_microunits=999999,
+            currency="USD",
+            billing_evidence_kind="PROVIDER_BILLING_EXPORT",
+            billing_evidence_ref="pending_invoice_" + "f" * 24,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = HashChainLedger(Path(directory) / "events.jsonl")
+            ledger.append(verified)
+            ledger.append(pending)
+
+            report = ledger.verified_model_comparison()
+
+        model = report["models"][0]
+        self.assertEqual(model["verified_invocations"], 1)
+        self.assertEqual(model["known_totals"]["input_tokens"], 100)
+        self.assertEqual(model["complete_totals"]["input_tokens"], 100)
+        self.assertEqual(model["known_totals"]["retry_count"], 1)
+        self.assertIsNone(model["complete_totals"]["cached_input_tokens"])
+        self.assertEqual(model["cost_microunits_by_currency"]["USD"], 125000)
+        self.assertTrue(model["cost_total_complete"])
+        self.assertEqual(report["excluded_events"], 1)
+        self.assertIsNone(report["ranking"])
 
 
 if __name__ == "__main__":

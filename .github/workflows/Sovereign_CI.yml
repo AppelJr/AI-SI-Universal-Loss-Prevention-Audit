@@ -1,52 +1,48 @@
 name: CI — Sovereign Device Validation
 
 on:
+  push:
+    branches: ["main"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: sovereign-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   conformance:
     name: Sovereign Device Validation (Ubuntu latest)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
-      - name: Checkout exact revision (full SHA)
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Verify exact revision
+      - name: Fetch exact SHA-256 revision
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -Eeuo pipefail
-          test "${GITHUB_ACTIONS:-}" = "true"
-          [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
-          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
-          echo "COMMIT=${GITHUB_SHA}"
+          [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
+          if git -C "$GITHUB_WORKSPACE" config --get-regexp '^http\.extraheader$' >/dev/null 2>&1; then
+            git -C "$GITHUB_WORKSPACE" config --unset-all http.extraheader
+          fi
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'COMMIT=%s\n' "$GITHUB_SHA"
 
       - name: Verify Python runtime
         run: python3 --version
 
-      - name: Install canonical dependencies
-        run: |
-          python3 -m pip install --upgrade pip
-          python3 -m pip install -r requirements.txt
-          python3 -m pip install -e '.[test,lint]'
-          python3 -m pip check
-
       - name: Python syntax gate
-        run: python3 -m compileall -q backend apps scripts tests
+        run: python3 -m compileall -q src tests
 
-      - name: I-008 executable gate
-        run: |
-          python3 scripts/verify_i008_contract.py
-          python3 -m pytest -q backend/coordination/test_i008_transparency.py
-
-      - name: Test collection gate
-        run: python3 -m pytest --collect-only -q tests
-
-      - name: Python test suite
-        run: python3 -m pytest -q tests
+      - name: Five-dimension audit and accounting tests
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
