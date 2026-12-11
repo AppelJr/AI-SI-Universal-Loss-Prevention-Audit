@@ -31,10 +31,31 @@ The event contract is allowlist-based and rejects unknown/content-bearing fields
 ## Implementation
 - `src/ulpa/contracts.py`: strict metadata-only event contract.
 - `src/ulpa/ledger.py`: append-only JSONL hash-chain ledger.
-- `src/ulpa/provider.py`: read-only provider evidence adapter interface; no provider is connected.
+- `src/ulpa/provider.py`: **Provider Verification Adapter Interface v1.0.1** (read-only; no concrete provider connected).
+- `tests/test_provider_adapter.py`: common acceptance-test skeleton for the adapter contract.
 - `tests/`: standard-library tests.
 
 Run: `python -m unittest discover -s tests -v`
+
+## Provider Verification Adapter Interface v1.0.1
+
+Read-only interface. Field-level evidence status. Explicit capability declarations.
+
+Key types: `ProviderVerificationAdapter`, `InvocationRecord`, `FieldEvidence`, `ReconciliationResult`, `ProviderCapabilities`.
+
+Hard rules enforced by the interface:
+- Aggregate evidence cannot verify an individual invocation.
+- Discarded / correction tokens require an identifiable measurement source.
+- Content-bearing fields are rejected.
+- Zero is only permitted when actually measured; null is never coerced to zero.
+- No silent model-identifier normalization.
+
+### Outstanding production blockers
+
+| Blocker | Status | Requirement |
+|---|---|---|
+| B1 — Shrink measurement | BLOCKED | Identifiable runtime or provider measurement source for discarded/correction tokens. No inferred values. |
+| B2 — Multi-invocation correlation | BLOCKED | Unique `invocation_ref` per actual call; opaque `question_ref`; independent verification before aggregation. |
 
 ## Gate status
 | Gate | Status | Reason |
@@ -52,4 +73,4 @@ Unit tests do not advance production gates.
 A hash chain detects modification relative to the retained chain. It does not authenticate the writer, prove provider origin, establish trusted time, or provide external anchoring. Do not describe a hash-only ledger as signed or provider-verified.
 
 ## Governance
-Work is isolated on `feature/ulpa-foundation-v1`. No merge to `main` or deployment is performed.
+Work is isolated on feature branches. No merge to `main` or deployment is performed without explicit acceptance after gate review.
