@@ -1,4 +1,11 @@
 """Privacy-preserving ULPA audit primitives."""
+from .attestation import (
+    AttestationReceipt,
+    AttestationStatus,
+    SignedSCARSink,
+    attest_numeric_event,
+    try_load_gateone_persistent_ledger,
+)
 from .contracts import (
     AuditEvent,
     BillingEvidenceKind,
@@ -9,10 +16,26 @@ from .contracts import (
 from .diamond import AuditDimension, DiamondDecision, verify_invocation
 from .ledger import HashChainLedger, LedgerVerification, LedgerVerificationError
 from .pricing import ListPriceEstimate, RateCard
+from .runtime import ProviderInvocationRecorder
 
 __all__ = [
-    "AuditEvent", "BillingEvidenceKind", "EvidenceGranularity", "EvidenceStatus", "InvocationStatus",
-    "AuditDimension", "DiamondDecision", "verify_invocation",
-    "HashChainLedger", "LedgerVerification", "LedgerVerificationError",
-    "ListPriceEstimate", "RateCard",
+    "AttestationReceipt",
+    "AttestationStatus",
+    "SignedSCARSink",
+    "attest_numeric_event",
+    "try_load_gateone_persistent_ledger",
+    "AuditEvent",
+    "BillingEvidenceKind",
+    "EvidenceGranularity",
+    "EvidenceStatus",
+    "InvocationStatus",
+    "AuditDimension",
+    "DiamondDecision",
+    "verify_invocation",
+    "HashChainLedger",
+    "LedgerVerification",
+    "LedgerVerificationError",
+    "ListPriceEstimate",
+    "RateCard",
+    "ProviderInvocationRecorder",
 ]

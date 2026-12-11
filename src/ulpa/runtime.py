@@ -3,6 +3,9 @@
 A serving adapter supplies a metadata-only event factory. Raw prompts and
 responses are never passed to the ledger. VERIFIED status requires an
 independent evidence verifier; otherwise it is downgraded before append.
+
+Optional signed SCAR attestation is a separate gate (gateone SCARLedger).
+Missing attestation sink => NOT_RUN, never fabricated PASS.
 """
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from uuid import uuid4
 
+from .attestation import AttestationReceipt, AttestationStatus, SignedSCARSink, attest_numeric_event
 from .contracts import AuditEvent, EvidenceStatus, InvocationStatus
 from .ledger import HashChainLedger
 
@@ -49,20 +53,34 @@ class ProviderInvocationRecorder:
 
     event_factory extracts allowlisted metadata from the provider result. It must
     not persist content. The AuditEvent schema rejects unknown/content fields.
+
+    scar_sink is optional. When provided it must implement SignedSCARSink
+    (gateone SCARLedger.append_event). Absence is NOT_RUN, not PASS.
     """
 
-    def __init__(self, ledger: HashChainLedger) -> None:
+    def __init__(
+        self,
+        ledger: HashChainLedger,
+        scar_sink: SignedSCARSink | None = None,
+    ) -> None:
         if not isinstance(ledger, HashChainLedger):
             raise TypeError("ledger must be a HashChainLedger")
         self._ledger = ledger
+        self._scar_sink = scar_sink
+        self.last_attestation: AttestationReceipt | None = None
 
     @staticmethod
     def _now() -> str:
         return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
     def _append(
-        self, context: InvocationContext, started: str, completed: str,
-        result: Any, error: BaseException | None, event_factory: EventFactory,
+        self,
+        context: InvocationContext,
+        started: str,
+        completed: str,
+        result: Any,
+        error: BaseException | None,
+        event_factory: EventFactory,
         evidence_verifier: EvidenceVerifier | None,
     ) -> dict[str, Any]:
         try:
@@ -78,16 +96,25 @@ class ProviderInvocationRecorder:
             if event.evidence_status == EvidenceStatus.VERIFIED:
                 if evidence_verifier is None or evidence_verifier(event) is not True:
                     event = replace(
-                        event, evidence_status=EvidenceStatus.UNVERIFIABLE,
+                        event,
+                        evidence_status=EvidenceStatus.UNVERIFIABLE,
                         invocation_status=InvocationStatus.QUARANTINE,
                     )
-            return self._ledger.append(event)
+            entry = self._ledger.append(event)
+            self.last_attestation = attest_numeric_event(self._scar_sink, entry)
+            return entry
         except Exception as exc:
             raise RuntimeAuditWriteError("provider invocation audit append failed") from exc
 
     def invoke(
-        self, *, question_ref: str, provider: str, model: str, call: Callable[[], Any],
-        event_factory: EventFactory, evidence_verifier: EvidenceVerifier | None = None,
+        self,
+        *,
+        question_ref: str,
+        provider: str,
+        model: str,
+        call: Callable[[], Any],
+        event_factory: EventFactory,
+        evidence_verifier: EvidenceVerifier | None = None,
     ) -> Any:
         if not callable(call) or not callable(event_factory):
             raise TypeError("call and event_factory must be callable")
@@ -107,8 +134,14 @@ class ProviderInvocationRecorder:
         return result
 
     async def invoke_async(
-        self, *, question_ref: str, provider: str, model: str, call: Callable[[], Any],
-        event_factory: EventFactory, evidence_verifier: EvidenceVerifier | None = None,
+        self,
+        *,
+        question_ref: str,
+        provider: str,
+        model: str,
+        call: Callable[[], Any],
+        event_factory: EventFactory,
+        evidence_verifier: EvidenceVerifier | None = None,
     ) -> Any:
         if not callable(call) or not callable(event_factory):
             raise TypeError("call and event_factory must be callable")
