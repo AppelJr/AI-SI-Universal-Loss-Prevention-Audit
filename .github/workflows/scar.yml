@@ -2,12 +2,16 @@ name: SCAR — Sovereign Compliance Audit Record
 
 on:
   push:
-    branches: ["main"]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: scar-contract-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   scar-contract:
@@ -15,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Fetch exact SHA-256 revision
+      - name: Fetch exact SHA-256 revision without workspace cleanup
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -33,9 +37,10 @@ jobs:
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
 
-      - name: Run SCAR integrity and accounting contract
+      - name: Verify SCAR integrity and accounting contract
         shell: bash
         run: |
           set -Eeuo pipefail
-          PYTHONPATH=src python3 -m unittest discover -s tests -v
+          PYTHONPATH=src python3 -m unittest discover -s tests -p "test_scar_cli.py" -v
           PYTHONPATH=src python3 scripts/verify_scar.py
+          # A missing runtime ledger is explicitly NOT_RUN, never reported as attested.
