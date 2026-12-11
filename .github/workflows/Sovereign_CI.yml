@@ -1,0 +1,52 @@
+name: CI — Sovereign Device Validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: Sovereign Device Validation (Ubuntu latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact revision (full SHA)
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact revision
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "${GITHUB_ACTIONS:-}" = "true"
+          [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          echo "COMMIT=${GITHUB_SHA}"
+
+      - name: Verify Python runtime
+        run: python3 --version
+
+      - name: Install canonical dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt
+          python3 -m pip install -e '.[test,lint]'
+          python3 -m pip check
+
+      - name: Python syntax gate
+        run: python3 -m compileall -q backend apps scripts tests
+
+      - name: I-008 executable gate
+        run: |
+          python3 scripts/verify_i008_contract.py
+          python3 -m pytest -q backend/coordination/test_i008_transparency.py
+
+      - name: Test collection gate
+        run: python3 -m pytest --collect-only -q tests
+
+      - name: Python test suite
+        run: python3 -m pytest -q tests
