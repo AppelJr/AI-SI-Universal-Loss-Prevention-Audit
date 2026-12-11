@@ -2,7 +2,7 @@ name: CI — Sovereign Device Validation
 
 on:
   push:
-    branches: ["main"]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: sovereign-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   conformance:
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Fetch exact SHA-256 revision
+      - name: Fetch exact SHA-256 revision without workspace cleanup
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -42,7 +42,7 @@ jobs:
         run: python3 --version
 
       - name: Python syntax gate
-        run: python3 -m compileall -q src tests
+        run: python3 -m compileall -q src tests scripts
 
-      - name: Five-dimension audit and accounting tests
+      - name: Full ULPA contract suite
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
