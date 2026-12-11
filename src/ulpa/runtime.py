@@ -87,6 +87,10 @@ class ProviderInvocationRecorder:
             event = event_factory(context, started, completed, result, error)
             if not isinstance(event, AuditEvent):
                 raise TypeError("event_factory must return AuditEvent")
+            if (event.invocation_ref != context.invocation_ref
+                    or event.question_ref != context.question_ref
+                    or event.provider != context.provider or event.model != context.model):
+                raise ValueError("event identity/provider/model mismatch")
             if error is not None and event.invocation_status == InvocationStatus.PASS:
                 raise ValueError("failed provider call cannot be recorded as PASS")
             if event.evidence_status == EvidenceStatus.VERIFIED:
