@@ -46,6 +46,7 @@ jobs:
           set -Eeuo pipefail
           required=(
             README.md
+            INTEGRATION-REVIEW.md
             pyproject.toml
             src/ulpa/contracts.py
             src/ulpa/diamond.py
