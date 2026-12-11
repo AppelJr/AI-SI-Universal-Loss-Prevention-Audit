@@ -85,3 +85,10 @@ A hash chain detects modification relative to the retained chain. It does not au
 
 ## Governance
 Work is isolated on feature branches. No merge to `main` or deployment is performed without explicit acceptance after gate review.
+
+
+## Runtime invocation hook
+
+`src/ulpa/runtime.py` provides `ProviderInvocationRecorder` for synchronous and asynchronous serving adapters. It assigns one unique invocation reference per actual provider call, requires an opaque question reference, records success/failure metadata to the append-only ledger, and fails closed if the audit append fails. A VERIFIED event is downgraded to UNVERIFIABLE/QUARANTINE unless an independent evidence verifier returns true.
+
+The hook is a runtime integration boundary; it is not a claim that a live provider-serving router is connected. See [INTEGRATION-REVIEW.md](INTEGRATION-REVIEW.md) for the source-repository mapping, excluded workflows, and production blockers.
