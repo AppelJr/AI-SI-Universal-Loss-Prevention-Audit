@@ -1,0 +1,48 @@
+# Sovereignty AI Studio integration review
+
+**Reviewed source:** AppelJr/Sovereignty-AI-Studio_v1.0.1, branch `Collaboration`.
+**Target:** AppelJr/AI-SI-Universal-Loss-Prevention-Audit.
+**Purpose:** transfer only the relevant audit controls; do not copy unrelated platform CI.
+
+## Selected controls and target mapping
+
+| Control | Source artifact | ULPA implementation |
+|---|---|---|
+| Repository watchdog | `.github/workflows/repository-watchdog.yml` | `.github/workflows/repository-watchdog.yml`, rewritten for ULPA inventory and SHA-256 Git object format |
+| SCAR | `.github/workflows/scar.yml`, `scar/ledger.py` | `.github/workflows/scar.yml`, `src/ulpa/ledger.py`, `scripts/verify_scar.py` |
+| Five-dimension gate | `.github/workflows/Diamond_5D_Memory_Core.yml`, `diamond-core/` | `.github/workflows/diamond-core.yml`, `src/ulpa/diamond.py`, invocation/accounting tests |
+| Runtime invocation hook | `watchers/ai_model_watcher.py` contract pattern | `src/ulpa/runtime.py`, a transport-neutral per-invocation recorder |
+
+The target workflows fetch the exact SHA-256 commit using native Git. They do not use actions/checkout and do not run workspace cleanup, deletion, truncation, or reset commands. Workflow triggers include feature branches so the dedicated integration branch is tested before any merge.
+
+## Source artifacts intentionally not copied verbatim
+
+1. Source Repository Watchdog validates 40-character commit IDs. That is incompatible with this target's SHA-256 Git object format and was not imported.
+2. Source Diamond workflow expects a Rust `diamond-core/Cargo.toml` and grants `actions: write`. ULPA's current five-dimension implementation is Python; the target workflow tests that implementation instead and retains read-only `contents: read` permission.
+3. Source SCAR workflow treats a missing SCAR directory or empty record set as SKIP, then unconditionally prints `SCAR_ATTESTATION=PASS`. That is not an attestation and was not imported.
+4. Source `scripts/scar_pqc_attest.py` can create a new signing key in the runner workspace. A key generated for the same run is not an independently provisioned trust anchor. It must not be presented as owner-rooted or production attestation.
+5. Source `sovereign/scar/ledger.py` reports `durable == False`; it is process-memory-only. The source AI model watcher itself denies routing when SCAR is not durable. This is a real production blocker, not a CI test failure.
+6. Source `backend/inference/xai_adapter.js` explicitly returns `CALL_NOT_IMPLEMENTED` even when configured. Source `backend/inference/router.js` currently routes external execution through that adapter. The company-pipe layer accepts an injected adapter rather than implementing provider HTTP. These files do not demonstrate live xAI provider invocation instrumentation.
+7. Source model-selection code normalizes aliases and the generic sovereign API wrapper returns response text; the inspected path does not expose independently verified per-invocation token and billing evidence for OpenAI, Anthropic, and xAI.
+
+## What the new ULPA runtime hook does
+
+`ProviderInvocationRecorder` wraps a synchronous or asynchronous provider call and creates a unique invocation reference for each actual call. The caller supplies an opaque question reference and an event factory that extracts only allowlisted metadata. The ledger receives the validated `AuditEvent`, never the raw provider result. Provider errors are recorded as failed invocations and then re-raised. A claimed VERIFIED event is downgraded to UNVERIFIABLE/QUARANTINE unless an independent verifier explicitly returns true.
+
+The hook is not connected to the Studio serving router in this repository. The current target contains no provider-serving runtime or concrete provider evidence adapters. Therefore this addition is an implemented integration boundary, not proof of live production instrumentation.
+
+## Gate status after this change
+
+| Gate | Status | Evidence / remaining dependency |
+|---|---|---|
+| ULPA runtime recorder implementation | IMPLEMENTED | `src/ulpa/runtime.py`; tests in `tests/test_runtime.py` |
+| Runtime recorder unit tests | NOT_RUN until branch CI completes | Must inspect actual GitHub job logs |
+| Studio serving-router integration | BLOCKED | Requires a separate change to the serving repository and real provider call sites |
+| OpenAI / Anthropic / xAI per-invocation usage | BLOCKED | The inspected serving paths do not establish authoritative per-call usage/billing evidence |
+| SCAR hash-chain integrity | TESTABLE | Target JSONL ledger verifier |
+| SCAR durable production storage | BLOCKED | Current target ledger is local JSONL; deployment storage/backup/locking/anchoring are not provisioned |
+| Owner-rooted cryptographic SCAR signature | NOT_RUN | No externally provisioned private signer and independent trusted public-key configuration supplied |
+| 5D invocation gate | IMPLEMENTED | `src/ulpa/diamond.py` |
+| Watchdog / adapted CI | IMPLEMENTED | Four target workflows, branch-triggered and SHA-256-aware |
+
+**No production certification is implied by unit tests or workflow success.** Missing ledger/signing material remains NOT_RUN or BLOCKED; it must never be converted to PASS.
