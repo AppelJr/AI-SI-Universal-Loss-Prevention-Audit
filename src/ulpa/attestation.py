@@ -1,20 +1,14 @@
-"""SCAR attestation sink contract for ULPA numeric events.
+"""Fail-closed bridge from ULPA numeric events to signed GateOne SCAR.
 
-This module defines the fail-closed bridge between ULPA's hash-chain ledger
-and an external signed SCAR ledger (gateone SCARLedger / PersistentSCARLedger).
-
-Rules:
-- Numeric accounting stays in HashChainLedger.
-- Cryptographic attestation is a separate gate.
-- No private keys are stored or generated here.
-- Missing sink / missing keys / missing gateone package => NOT_RUN, never PASS.
-- No mocks, no FakeOQS, no simulated signatures.
+A truthy signature field is not proof of authenticity. VERIFIED is emitted only
+when an independently supplied verifier validates the exact event returned by
+the SCAR sink. No private keys are stored or generated in this package.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Mapping, Protocol, runtime_checkable
+from typing import Any, Callable, Mapping, Protocol, runtime_checkable
 
 
 class AttestationStatus(StrEnum):
@@ -35,13 +29,7 @@ class AttestationReceipt:
 
 @runtime_checkable
 class SignedSCARSink(Protocol):
-    """Minimal contract matching gateone SCARLedger.append_event surface.
-
-    Implementations must:
-    - require a real RootOfTrust / signing key outside this package
-    - append a hash-chained, signed event
-    - fail closed on missing keys or integrity errors
-    """
+    """Minimal append contract implemented by a device-owned GateOne sink."""
 
     def append_event(
         self,
@@ -54,58 +42,50 @@ class SignedSCARSink(Protocol):
     ) -> Any: ...
 
 
+AttestationVerifier = Callable[[Any], bool]
+
+
 def _numeric_metadata(event_mapping: Mapping[str, Any]) -> dict[str, Any]:
-    """Strip to allowlisted numeric / reference fields only. No content."""
+    """Project only allowlisted numeric accounting and opaque provenance fields."""
     allowed = (
-        "event_id",
-        "observed_at",
-        "invocation_ref",
-        "question_ref",
-        "provider",
-        "model",
-        "event_type",
-        "invocation_status",
-        "evidence_status",
-        "input_tokens",
-        "output_tokens",
-        "cached_input_tokens",
-        "discarded_tokens",
-        "correction_tokens",
-        "reply_count",
-        "retry_count",
-        "cost_microunits",
-        "currency",
-        "measurement_source",
-        "evidence_ref",
-        "evidence_granularity",
-        "billing_evidence_kind",
-        "billing_evidence_ref",
-        "entry_hash",
-        "prev_hash",
+        "event_id", "observed_at", "invocation_ref", "question_ref",
+        "provider", "model", "event_type", "invocation_status",
+        "evidence_status", "input_tokens", "output_tokens",
+        "cached_input_tokens", "discarded_tokens", "correction_tokens",
+        "reply_count", "retry_count", "cost_microunits", "currency",
+        "measurement_source", "evidence_ref", "evidence_granularity",
+        "billing_evidence_kind", "billing_evidence_ref", "entry_hash", "prev_hash",
     )
-    return {k: event_mapping[k] for k in allowed if k in event_mapping}
+    return {key: event_mapping[key] for key in allowed if key in event_mapping}
 
 
 def attest_numeric_event(
     sink: SignedSCARSink | None,
     event_mapping: Mapping[str, Any],
+    verifier: AttestationVerifier | None = None,
 ) -> AttestationReceipt:
-    """Push one ULPA numeric event into a signed SCAR sink.
+    """Append and independently verify one numeric event.
 
-    Returns NOT_RUN when no sink is configured.
-    Returns FAILED when the sink raises.
-    Never invents a signature or marks PASS without the sink succeeding.
+    No sink => NOT_RUN. A configured sink without an independent verifier =>
+    BLOCKED and does not append. Append/verification errors => FAILED.
+    A non-empty signature alone can never produce VERIFIED.
     """
     if sink is None:
         return AttestationReceipt(
             status=AttestationStatus.NOT_RUN,
             reason="no signed SCAR sink configured",
         )
-    if not isinstance(sink, SignedSCARSink) and not hasattr(sink, "append_event"):
+    if not callable(getattr(sink, "append_event", None)):
         return AttestationReceipt(
             status=AttestationStatus.BLOCKED,
             reason="sink does not implement append_event contract",
         )
+    if verifier is None or not callable(verifier):
+        return AttestationReceipt(
+            status=AttestationStatus.BLOCKED,
+            reason="independent SCAR signature verifier is not configured; append withheld",
+        )
+
     metadata = _numeric_metadata(event_mapping)
     try:
         event = sink.append_event(
@@ -113,29 +93,36 @@ def attest_numeric_event(
             actor="DEVICE",
             metadata=metadata,
         )
-    except Exception as exc:  # fail closed; do not swallow as PASS
+        sequence = getattr(event, "sequence", None)
+        event_hash = getattr(event, "event_hash", None)
+        signature = getattr(event, "signature", None)
+        receipt_fields = {
+            "sequence": sequence if isinstance(sequence, int) and not isinstance(sequence, bool) else None,
+            "event_hash": event_hash if isinstance(event_hash, str) else None,
+            "signature_present": bool(signature),
+        }
+        if not signature:
+            return AttestationReceipt(
+                status=AttestationStatus.FAILED,
+                reason="SCAR sink returned an event without signature material",
+                **receipt_fields,
+            )
+        if verifier(event) is not True:
+            return AttestationReceipt(
+                status=AttestationStatus.FAILED,
+                reason="independent SCAR signature verification did not return True",
+                **receipt_fields,
+            )
+        return AttestationReceipt(
+            status=AttestationStatus.VERIFIED,
+            reason="SCAR event independently verified",
+            **receipt_fields,
+        )
+    except Exception as exc:
         return AttestationReceipt(
             status=AttestationStatus.FAILED,
-            reason=f"signed SCAR append failed: {exc}",
+            reason=f"SCAR append or verification failed: {type(exc).__name__}: {exc}",
         )
-    sequence = getattr(event, "sequence", None)
-    event_hash = getattr(event, "event_hash", None)
-    signature = getattr(event, "signature", None)
-    if not signature:
-        return AttestationReceipt(
-            status=AttestationStatus.FAILED,
-            reason="sink returned event without signature",
-            sequence=sequence if isinstance(sequence, int) else None,
-            event_hash=event_hash if isinstance(event_hash, str) else None,
-            signature_present=False,
-        )
-    return AttestationReceipt(
-        status=AttestationStatus.VERIFIED,
-        reason="signed SCAR event appended",
-        sequence=sequence if isinstance(sequence, int) else None,
-        event_hash=event_hash if isinstance(event_hash, str) else None,
-        signature_present=True,
-    )
 
 
 def try_load_gateone_persistent_ledger(
@@ -144,11 +131,7 @@ def try_load_gateone_persistent_ledger(
     storage_path: str,
     root_of_trust: Any,
 ) -> SignedSCARSink | None:
-    """Attempt to construct gateone PersistentSCARLedger.
-
-    Returns None when gateone is not importable or construction fails.
-    Caller must supply a real RootOfTrust; this function never fabricates keys.
-    """
+    """Construct GateOne's durable ledger when installed; never create keys."""
     try:
         from sovereignty_core.audit.persistent_scar import PersistentSCARLedger
     except ImportError:
