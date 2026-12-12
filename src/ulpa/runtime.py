@@ -1,11 +1,9 @@
 """Runtime-side invocation recorder for provider adapter call boundaries.
 
-A serving adapter supplies a metadata-only event factory. Raw prompts and
-responses are never passed to the ledger. VERIFIED status requires an
-independent evidence verifier; otherwise it is downgraded before append.
-
-Optional signed SCAR attestation is a separate gate (gateone SCARLedger).
-Missing attestation sink => NOT_RUN, never fabricated PASS.
+A serving adapter supplies metadata-only events. Raw prompts and responses are
+never passed to the ledger. VERIFIED invocation evidence requires an independent
+evidence verifier. Signed SCAR VERIFIED requires a separate cryptographic
+attestation verifier; a signature-shaped value is not sufficient.
 """
 from __future__ import annotations
 
@@ -15,7 +13,12 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from uuid import uuid4
 
-from .attestation import AttestationReceipt, AttestationStatus, SignedSCARSink, attest_numeric_event
+from .attestation import (
+    AttestationReceipt,
+    AttestationVerifier,
+    SignedSCARSink,
+    attest_numeric_event,
+)
 from .contracts import AuditEvent, EvidenceStatus, InvocationStatus
 from .ledger import HashChainLedger
 
@@ -49,24 +52,26 @@ EvidenceVerifier = Callable[[AuditEvent], bool]
 
 
 class ProviderInvocationRecorder:
-    """Record one metadata event around each actual synchronous or async call.
+    """Record metadata around actual synchronous or asynchronous provider calls.
 
-    event_factory extracts allowlisted metadata from the provider result. It must
-    not persist content. The AuditEvent schema rejects unknown/content fields.
-
-    scar_sink is optional. When provided it must implement SignedSCARSink
-    (gateone SCARLedger.append_event). Absence is NOT_RUN, not PASS.
+    scar_sink is optional. If configured, scar_verifier must independently
+    validate the exact GateOne event returned by append_event. Without it,
+    SCAR attestation is BLOCKED rather than inferred from signature presence.
     """
 
     def __init__(
         self,
         ledger: HashChainLedger,
         scar_sink: SignedSCARSink | None = None,
+        scar_verifier: AttestationVerifier | None = None,
     ) -> None:
         if not isinstance(ledger, HashChainLedger):
             raise TypeError("ledger must be a HashChainLedger")
+        if scar_verifier is not None and not callable(scar_verifier):
+            raise TypeError("scar_verifier must be callable")
         self._ledger = ledger
         self._scar_sink = scar_sink
+        self._scar_verifier = scar_verifier
         self.last_attestation: AttestationReceipt | None = None
 
     @staticmethod
@@ -87,9 +92,12 @@ class ProviderInvocationRecorder:
             event = event_factory(context, started, completed, result, error)
             if not isinstance(event, AuditEvent):
                 raise TypeError("event_factory must return AuditEvent")
-            if (event.invocation_ref != context.invocation_ref
-                    or event.question_ref != context.question_ref
-                    or event.provider != context.provider or event.model != context.model):
+            if (
+                event.invocation_ref != context.invocation_ref
+                or event.question_ref != context.question_ref
+                or event.provider != context.provider
+                or event.model != context.model
+            ):
                 raise ValueError("event identity/provider/model mismatch")
             if error is not None and event.invocation_status == InvocationStatus.PASS:
                 raise ValueError("failed provider call cannot be recorded as PASS")
@@ -101,7 +109,9 @@ class ProviderInvocationRecorder:
                         invocation_status=InvocationStatus.QUARANTINE,
                     )
             entry = self._ledger.append(event)
-            self.last_attestation = attest_numeric_event(self._scar_sink, entry)
+            self.last_attestation = attest_numeric_event(
+                self._scar_sink, entry, self._scar_verifier
+            )
             return entry
         except Exception as exc:
             raise RuntimeAuditWriteError("provider invocation audit append failed") from exc
