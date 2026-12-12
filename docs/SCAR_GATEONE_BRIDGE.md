@@ -1,54 +1,61 @@
-# ULPA \u2194 Gateone SCAR Bridge
+# ULPA ↔ GateOne SCAR Bridge
 
-## What exists where
+## Component boundaries
 
-| Component | Location | Role |
-|-----------|----------|------|
+| Component | Location | Responsibility |
+|---|---|---|
 | Numeric hash-chain ledger | `ulpa.HashChainLedger` | Append-only SHA-256 chain of allowlisted invocation metrics |
-| Runtime recorder | `ulpa.ProviderInvocationRecorder` | Wraps real provider calls; never stores content |
-| Signed SCAR ledger | `sovereignty_core.audit.scar.SCARLedger` (gateone) | Device-signed, SHA3-512, Merkle |
-| Durable journal | `sovereignty_core.audit.persistent_scar.PersistentSCARLedger` | Crash-durable signed JSONL |
-| ML-DSA-87 verify | `gateone.verifier.pqc.MLDSA87Verifier` | Verify-only via local liboqs |
+| Runtime recorder | `ulpa.ProviderInvocationRecorder` | Records metadata around actual provider calls |
+| Signed SCAR ledger | GateOne `SCARLedger` / `PersistentSCARLedger` | Device-owned signed audit events |
+| Independent verifier | Device/GateOne integration | Verifies the exact returned SCAR event and signature |
 
-## Connection contract
+## Required sequence
 
-1. ULPA records numeric events in `HashChainLedger`.
-2. After each successful hash-chain append, `ProviderInvocationRecorder` optionally calls `attest_numeric_event(scar_sink, entry)`.
-3. `scar_sink` must implement `append_event(...)` matching gateone `SCARLedger`.
-4. No sink configured \u2192 `AttestationStatus.NOT_RUN`.
-5. Sink raises or returns unsigned event \u2192 `FAILED`.
-6. Only a real signature from the sink yields `VERIFIED`.
+1. The serving adapter invokes the real provider through `ProviderInvocationRecorder`.
+2. ULPA validates the metadata-only `AuditEvent` and appends it to `HashChainLedger`.
+3. If a signed SCAR sink is configured, ULPA requires an independent `scar_verifier` callback.
+4. The sink appends the allowlisted numeric event.
+5. The verifier validates the exact event returned by the sink against the configured trust root.
+6. Only a verifier result that is exactly boolean `True` produces `AttestationStatus.VERIFIED`.
 
-## Device-side wiring (production)
+A truthy `signature` field, non-empty signature string, event hash, or successful append is not cryptographic verification. If the sink exists but no verifier is configured, the status is `BLOCKED` and the append is withheld. If no sink exists, the status is `NOT_RUN`.
+
+## Device-side wiring
+
+The device integration must provide both the private-key-backed sink and an independent verifier. Keep all private key material inside the device-owned private vault/HSM; this package accepts only object handles/callbacks and never accepts key bytes.
 
 ```python
 from ulpa import HashChainLedger, ProviderInvocationRecorder
 from ulpa.attestation import try_load_gateone_persistent_ledger
 
-# RootOfTrust and keys stay on device. Never commit private keys.
-from sovereignty_core.identity.root_of_trust import RootOfTrust  # device path
-
-root = RootOfTrust(...)  # constructed from device key material only
-sink = try_load_gateone_persistent_ledger(
-    identity_id="device-identity",
-    storage_path="/var/scar/ulpa-attestation.jsonl",
-    root_of_trust=root,
+# Construct RootOfTrust from device key handles. Do not load/export key bytes here.
+# The device integration constructs these using its installed GateOne API:
+# - root_of_trust: device key handle; private key bytes never enter ULPA
+# - sink: PersistentSCARLedger bound to that RootOfTrust
+# - verify_scar_event: callback that verifies the exact returned event against
+#   the same independently configured trust root and returns literal True/False
+#
+# The GateOne verifier import/API is intentionally not guessed here.
+recorder = ProviderInvocationRecorder(
+    HashChainLedger("scar/scar.jsonl"),
+    scar_sink=sink,
+    scar_verifier=verify_scar_event if sink is not None else None,
 )
-ledger = HashChainLedger("scar/scar.jsonl")
-recorder = ProviderInvocationRecorder(ledger, scar_sink=sink)
 ```
 
-If `gateone` / `sovereignty_core` is not installed, `try_load_gateone_persistent_ledger` returns `None` and attestation stays `NOT_RUN`.
+The import path and verifier function above are an integration contract illustration, not evidence that the target GateOne package exports that exact symbol. Confirm the installed GateOne API before enabling this adapter. If the integration cannot provide an independent verifier, signed attestation remains BLOCKED/NOT_RUN; do not substitute a test double.
 
-## Gates (honest status)
+## Status matrix
 
-| Gate | Status |
-|------|--------|
-| Hash-chain integrity | Implemented + tested in this repo |
-| Runtime recorder | Implemented |
-| Signed SCAR append | Requires gateone + device RootOfTrust |
-| ML-DSA verification | gateone `MLDSA87Verifier` (verify-only) |
-| Live provider instrumentation | Separate serving-repo gate |
-| Leaderboard eligibility | Verified + signed events only |
+| Gate | Status from this repository |
+|---|---|
+| ULPA event schema and numeric-only allowlist | Implemented |
+| Local hash-chain integrity | Implemented; exercised by repository tests |
+| Runtime recorder boundary | Implemented; provider calls still require serving-layer wiring |
+| Signed SCAR append | Conditional on device GateOne installation and RootOfTrust |
+| Independent signature verification | Required callback; not provided by this repository |
+| ML-DSA-87 verification | Must be wired to the actual GateOne verifier and trust root |
+| Live provider instrumentation | Not connected by this repository |
+| Production cryptographic attestation | NOT_RUN until device integration executes against real keys and verifier |
 
-No unit-test green converts a missing signature into PASS.
+Unit tests in this repository validate state transitions and fail-closed behavior. They do not validate ML-DSA, ED25519, GateOne key custody, or a live provider.
