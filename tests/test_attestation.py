@@ -11,12 +11,16 @@ from ulpa.attestation import (
 
 
 class _UnsignedSink:
+    def __init__(self):
+        self.appended = False
+
     def append_event(self, event_type: str, *, actor: str, metadata: Mapping[str, Any], **kwargs: Any) -> Any:
-        class E:
+        self.appended = True
+        class Event:
             sequence = 0
             event_hash = "abc"
             signature = ""
-        return E()
+        return Event()
 
 
 class _RaisingSink:
@@ -24,38 +28,64 @@ class _RaisingSink:
         raise RuntimeError("no device key")
 
 
-class _SignedSink:
+class _SignedShapeSink:
+    def __init__(self):
+        self.appended = False
+
     def append_event(self, event_type: str, *, actor: str, metadata: Mapping[str, Any], **kwargs: Any) -> Any:
-        class E:
+        self.appended = True
+        class Event:
             sequence = 3
             event_hash = "deadbeef"
-            signature = "real-signature-material"
-        return E()
+            signature = "signature-shaped-test-fixture-not-cryptographic-proof"
+        return Event()
 
 
 class AttestationTests(unittest.TestCase):
     def test_missing_sink_is_not_run(self) -> None:
-        receipt = attest_numeric_event(None, {"event_id": "x", "provider": "p", "model": "m"})
+        receipt = attest_numeric_event(None, {"event_id": "x"})
         self.assertEqual(receipt.status, AttestationStatus.NOT_RUN)
 
+    def test_missing_independent_verifier_blocks_before_append(self) -> None:
+        sink = _SignedShapeSink()
+        receipt = attest_numeric_event(sink, {"event_id": "x"})
+        self.assertEqual(receipt.status, AttestationStatus.BLOCKED)
+        self.assertFalse(sink.appended)
+
     def test_unsigned_event_is_failed(self) -> None:
-        receipt = attest_numeric_event(_UnsignedSink(), {"event_id": "x"})
+        sink = _UnsignedSink()
+        receipt = attest_numeric_event(sink, {"event_id": "x"}, lambda event: True)
         self.assertEqual(receipt.status, AttestationStatus.FAILED)
         self.assertFalse(receipt.signature_present)
 
     def test_sink_error_is_failed(self) -> None:
-        receipt = attest_numeric_event(_RaisingSink(), {"event_id": "x"})
+        receipt = attest_numeric_event(_RaisingSink(), {"event_id": "x"}, lambda event: True)
         self.assertEqual(receipt.status, AttestationStatus.FAILED)
-        self.assertIn("no device key", receipt.reason)
+        self.assertIn("RuntimeError", receipt.reason)
 
-    def test_signed_event_is_verified(self) -> None:
-        receipt = attest_numeric_event(_SignedSink(), {"event_id": "x", "input_tokens": 1})
+    def test_signature_presence_without_valid_verification_is_failed(self) -> None:
+        receipt = attest_numeric_event(
+            _SignedShapeSink(), {"event_id": "x"}, lambda event: False
+        )
+        self.assertEqual(receipt.status, AttestationStatus.FAILED)
+        self.assertTrue(receipt.signature_present)
+
+    def test_only_independent_verifier_true_produces_verified(self) -> None:
+        receipt = attest_numeric_event(
+            _SignedShapeSink(), {"event_id": "x"}, lambda event: True
+        )
         self.assertEqual(receipt.status, AttestationStatus.VERIFIED)
         self.assertTrue(receipt.signature_present)
         self.assertEqual(receipt.sequence, 3)
 
+    def test_verifier_exception_is_failed(self) -> None:
+        def reject(event):
+            raise ValueError("bad signature")
+        receipt = attest_numeric_event(_SignedShapeSink(), {"event_id": "x"}, reject)
+        self.assertEqual(receipt.status, AttestationStatus.FAILED)
+        self.assertIn("ValueError", receipt.reason)
+
     def test_gateone_import_absence_returns_none(self) -> None:
-        # Without sovereignty_core installed this must return None, never raise as success.
         sink = try_load_gateone_persistent_ledger(
             identity_id="id",
             storage_path="/tmp/scar-test.jsonl",
