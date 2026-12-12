@@ -29,20 +29,13 @@ from ulpa import HashChainLedger, ProviderInvocationRecorder
 from ulpa.attestation import try_load_gateone_persistent_ledger
 
 # Construct RootOfTrust from device key handles. Do not load/export key bytes here.
-from sovereignty_core.identity.root_of_trust import RootOfTrust
-from sovereignty_core.audit.verification import verify_persistent_scar_event
-
-root = RootOfTrust(...)
-sink = try_load_gateone_persistent_ledger(
-    identity_id="device-identity",
-    storage_path="/var/scar/ulpa-attestation.jsonl",
-    root_of_trust=root,
-)
-
-# Bind this callback to GateOne's real trust-root-backed verifier API.
-def verify_scar_event(event):
-    return verify_persistent_scar_event(event, root_of_trust=root) is True
-
+# The device integration constructs these using its installed GateOne API:
+# - root_of_trust: device key handle; private key bytes never enter ULPA
+# - sink: PersistentSCARLedger bound to that RootOfTrust
+# - verify_scar_event: callback that verifies the exact returned event against
+#   the same independently configured trust root and returns literal True/False
+#
+# The GateOne verifier import/API is intentionally not guessed here.
 recorder = ProviderInvocationRecorder(
     HashChainLedger("scar/scar.jsonl"),
     scar_sink=sink,
