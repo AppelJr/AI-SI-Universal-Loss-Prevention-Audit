@@ -31,9 +31,7 @@ jobs:
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
-          if git -C "$GITHUB_WORKSPACE" config --get-regexp '^http\.extraheader$' >/dev/null 2>&1; then
-            git -C "$GITHUB_WORKSPACE" config --unset-all http.extraheader
-          fi
+          # The authorization header is scoped to this fetch invocation via git -c; it is not persisted.
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
 
