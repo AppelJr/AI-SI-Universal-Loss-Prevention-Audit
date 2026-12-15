@@ -65,3 +65,16 @@ def verify_invocation(event: AuditEvent) -> DiamondDecision:
         )
     passed.append(AuditDimension.AUTHORITY)
     return DiamondDecision(True, tuple(passed))
+
+def verify_financial_event(event, ledger_identity: str) -> DiamondDecision:
+    """Fail-closed identity gate for financial events; no cross-identity access."""
+    from .financial import FinancialEvent, FinancialContractError
+    if not isinstance(event, FinancialEvent):
+        return DiamondDecision(False, (), AuditDimension.IDENTITY, "not a financial event")
+    if event.identity_id != ledger_identity:
+        return DiamondDecision(False, (), AuditDimension.IDENTITY, "financial identity/ledger binding mismatch")
+    if event.amount_minor_units is not None and (not event.currency or not event.unit):
+        return DiamondDecision(False, (AuditDimension.IDENTITY,), AuditDimension.CONTEXT, "numeric output missing unit")
+    if event.verification_status.value in ("BLOCKED", "NOT_RUN", "UNVERIFIABLE"):
+        return DiamondDecision(False, (AuditDimension.IDENTITY,), AuditDimension.AUTHORITY, event.verification_status.value)
+    return DiamondDecision(True, tuple(AuditDimension))
