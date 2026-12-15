@@ -184,6 +184,18 @@ class FinancialEvent:
             raise FinancialContractError("currency without a measured amount is forbidden")
         if not self.unit or not self.domain:
             raise FinancialContractError("unit and domain are mandatory")
+        if self.amount_minor_units is not None and self.unit != f"{self.currency} minor currency units":
+            raise FinancialContractError("monetary unit must exactly match currency and minor-unit scale")
+        if self.evidence_ref is not None and not self.evidence_ref.strip():
+            raise FinancialContractError("evidence_ref must be non-empty when supplied")
+        if self.billing_evidence_ref is not None and not self.billing_evidence_ref.strip():
+            raise FinancialContractError("billing_evidence_ref must be non-empty when supplied")
+        if self.amount_minor_units is not None and self.evidence_class in (
+            EvidenceClass.AUTHORITATIVE_BILLING,
+            EvidenceClass.AUTHORITATIVE_SUBSCRIPTION,
+            EvidenceClass.AUTHORITATIVE_INTERNAL_COST,
+        ) and not self.billing_evidence_ref:
+            raise FinancialContractError("authoritative monetary event requires billing_evidence_ref")
         if self.verification_status in (VerificationStatus.RECONCILED, VerificationStatus.INDEPENDENTLY_VERIFIED) and not self.evidence_ref:
             raise FinancialContractError("reconciled/verified event requires evidence_ref")
         if self.lane == FinancialLane.API_TOKEN and self.evidence_class not in (
@@ -384,7 +396,11 @@ def counterfactual_savings(
     )
 
 class IdentityFinancialLedger:
-    """One independent JSONL hash chain per opaque identity; no shared chain or pooling."""
+    """One independent JSONL hash chain per opaque identity; no shared chain or pooling.
+
+    The in-process lock is not a multi-process lock. Deployments must serialize
+    writers per identity or replace this storage adapter with a proven lock service.
+    """
     def __init__(self, root: str | os.PathLike[str], identity_id: str) -> None:
         self.identity_id = _identity(identity_id)
         self.root = Path(root)
