@@ -55,6 +55,8 @@ def _numeric_metadata(event_mapping: Mapping[str, Any]) -> dict[str, Any]:
         "reply_count", "retry_count", "cost_microunits", "currency",
         "measurement_source", "evidence_ref", "evidence_granularity",
         "billing_evidence_kind", "billing_evidence_ref", "entry_hash", "prev_hash",
+        "identity_id", "lane", "amount_minor_units", "evidence_class",
+        "verification_status", "domain", "unit",
     )
     return {key: event_mapping[key] for key in allowed if key in event_mapping}
 
