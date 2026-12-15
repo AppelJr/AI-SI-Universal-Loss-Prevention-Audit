@@ -5,6 +5,7 @@ not provider evidence, billing exports, production signatures, or integration PA
 """
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from decimal import Decimal
@@ -117,6 +118,25 @@ class IdentityIsolationTests(unittest.TestCase):
             with self.assertRaisesRegex(FinancialContractError, "does not match"):
                 ledger.append(financial_event(IDENTITY_B))
             self.assertEqual(ledger.verify()["entries"], 0)
+
+    def test_duplicate_event_id_is_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            ledger = IdentityFinancialLedger(root, IDENTITY_A)
+            event = financial_event()
+            ledger.append(event)
+            with self.assertRaisesRegex(FinancialContractError, "duplicate event_id"):
+                ledger.append(event)
+
+    def test_tampered_identity_ledger_fails_and_refuses_append(self):
+        with tempfile.TemporaryDirectory() as root:
+            ledger = IdentityFinancialLedger(root, IDENTITY_A)
+            ledger.append(financial_event())
+            entry = json.loads(ledger.path.read_text(encoding="utf-8"))
+            entry["amount_minor_units"] = 999999
+            ledger.path.write_text(json.dumps(entry) + "\\n", encoding="utf-8")
+            self.assertFalse(ledger.verify()["valid"])
+            with self.assertRaisesRegex(FinancialContractError, "invalid identity ledger"):
+                ledger.append(financial_event(amount=2000))
 
     def test_cross_identity_reconciliation_is_rejected(self):
         event = financial_event(IDENTITY_A, billing_ref="billing-ref")
