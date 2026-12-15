@@ -311,10 +311,10 @@ def calculate_projected_savings(
         raise FinancialContractError("cross-identity counterfactual rejected")
     if baseline_event.lane != intervention_event.lane:
         raise FinancialContractError("cross-lane counterfactual rejected")
-    if baseline_event.currency != intervention_event.currency:
-        raise FinancialContractError("cross-currency counterfactual rejected")
     if baseline_event.amount_minor_units is None or intervention_event.amount_minor_units is None:
         raise FinancialContractError("unknown baseline/intervention is not zero")
+    if baseline_event.currency != intervention_event.currency:
+        raise FinancialContractError("cross-currency counterfactual rejected")
     unit = f"{baseline_event.currency} minor currency units"
     delta = baseline_event.amount_minor_units - intervention_event.amount_minor_units
     return FinancialMeasure(Decimal(delta), unit, EvidenceClass.COUNTERFACTUAL_MODEL, VerificationStatus.PENDING)
