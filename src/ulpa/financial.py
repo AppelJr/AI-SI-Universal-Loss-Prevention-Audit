@@ -113,6 +113,8 @@ class BillingEvidence:
     amount_minor_units: int
     observed_at: str
     invocation_refs: tuple[str, ...] = ()
+    verification_status: VerificationStatus = VerificationStatus.NOT_RUN
+    verifier_ref: str | None = None
 
     def __post_init__(self) -> None:
         _identity(self.identity_id)
@@ -129,6 +131,10 @@ class BillingEvidence:
         _timestamp(self.observed_at, "observed_at")
         if len(set(self.invocation_refs)) != len(self.invocation_refs):
             raise FinancialContractError("duplicate invocation references are forbidden")
+        if not isinstance(self.verification_status, VerificationStatus):
+            raise FinancialContractError("billing evidence verification status is required")
+        if self.verification_status != VerificationStatus.INDEPENDENTLY_VERIFIED or not self.verifier_ref:
+            raise FinancialContractError("billing evidence remains NOT_RUN/BLOCKED until independently verified with verifier_ref")
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,15 +177,15 @@ class FinancialEvent:
         ):
             raise FinancialContractError("amount_minor_units must be a non-negative integer or null")
         if self.amount_minor_units is not None and (
-            not self.currency or len(self.currency) != 3 or self.currency.upper() != self.currency
+            not self.currency or len(self.currency) != 3 or not self.currency.isalpha() or self.currency.upper() != self.currency
         ):
             raise FinancialContractError("numeric monetary values require an ISO currency unit")
         if self.amount_minor_units is None and self.currency is not None:
             raise FinancialContractError("currency without a measured amount is forbidden")
         if not self.unit or not self.domain:
             raise FinancialContractError("unit and domain are mandatory")
-        if self.verification_status == VerificationStatus.INDEPENDENTLY_VERIFIED and not self.evidence_ref:
-            raise FinancialContractError("independent verification requires evidence_ref")
+        if self.verification_status in (VerificationStatus.RECONCILED, VerificationStatus.INDEPENDENTLY_VERIFIED) and not self.evidence_ref:
+            raise FinancialContractError("reconciled/verified event requires evidence_ref")
         if self.lane == FinancialLane.API_TOKEN and self.evidence_class not in (
             EvidenceClass.AUTHORITATIVE_BILLING, EvidenceClass.PUBLISHED_LIST_PRICE,
         ):
@@ -285,6 +291,23 @@ class SavingsAssessment:
             raise FinancialContractError("reconciled savings requires RECONCILED status")
         if self.independently_verified_savings.verification_status != VerificationStatus.INDEPENDENTLY_VERIFIED:
             raise FinancialContractError("independent savings requires independent verification status")
+
+
+def calculate_projected_savings(
+    baseline_event: FinancialEvent, intervention_event: FinancialEvent
+) -> FinancialMeasure:
+    """Pure arithmetic only; explicitly projected, never billed or verified."""
+    if baseline_event.identity_id != intervention_event.identity_id:
+        raise FinancialContractError("cross-identity counterfactual rejected")
+    if baseline_event.lane != intervention_event.lane:
+        raise FinancialContractError("cross-lane counterfactual rejected")
+    if baseline_event.currency != intervention_event.currency:
+        raise FinancialContractError("cross-currency counterfactual rejected")
+    if baseline_event.amount_minor_units is None or intervention_event.amount_minor_units is None:
+        raise FinancialContractError("unknown baseline/intervention is not zero")
+    unit = f"{baseline_event.currency} minor currency units"
+    delta = baseline_event.amount_minor_units - intervention_event.amount_minor_units
+    return FinancialMeasure(Decimal(delta), unit, EvidenceClass.COUNTERFACTUAL_MODEL, VerificationStatus.PENDING)
 
 
 def counterfactual_savings(
@@ -416,7 +439,7 @@ class IdentityFinancialLedger:
         return {"valid": not errors, "entries": count, "head_hash": previous, "errors": tuple(errors)}
 
 
-def validate_temperature(value: Decimal | str | int) -> Decimal:
+def validate_model_temperature(value: Decimal | str | int) -> Decimal:
     temperature = _decimal(value, "temperature")
     if temperature < 0 or temperature > MAX_MODEL_TEMPERATURE:
         raise FinancialContractError("temperature must be between 0 and 0.3 inclusive")
