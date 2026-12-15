@@ -482,7 +482,7 @@ class IdentityFinancialLedger:
                 FinancialEvent.from_mapping({k: v for k, v in body.items() if k != "prev_hash"})
                 previous, count = digest, count + 1
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            errors.append(f"ledger verification failed: {type(exc).__name__}")
+            errors.append(f"ledger verification failed: {type(exc).__name__}: {exc}")
         return {"valid": not errors, "entries": count, "head_hash": previous, "errors": tuple(errors)}
 
 
