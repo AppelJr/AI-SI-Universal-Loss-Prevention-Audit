@@ -144,3 +144,11 @@ def try_load_gateone_persistent_ledger(
         )
     except Exception:
         return None
+
+def attest_financial_event(sink, financial_event, verifier=None):
+    """SCAR attestation for a financial event; absent real signer remains NOT_RUN/BLOCKED."""
+    from .financial import FinancialEvent
+    if not isinstance(financial_event, FinancialEvent):
+        return AttestationReceipt(AttestationStatus.BLOCKED, "not a validated financial event")
+    mapping = financial_event.to_mapping()
+    return attest_numeric_event(sink, mapping, verifier)
