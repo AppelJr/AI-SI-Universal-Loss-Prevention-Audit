@@ -182,6 +182,7 @@ class CounterfactualArithmeticTests(unittest.TestCase):
         intervention = financial_event(
             lane=FinancialLane.INTERNAL_SERVING, amount=100,
             evidence_class=EvidenceClass.AUTHORITATIVE_INTERNAL_COST,
+            billing_ref="internal-billing-ref",
         )
         with self.assertRaisesRegex(FinancialContractError, "cross-lane"):
             calculate_projected_savings(baseline, intervention)
