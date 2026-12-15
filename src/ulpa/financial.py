@@ -288,38 +288,66 @@ class SavingsAssessment:
 
 
 def counterfactual_savings(
-    *, identity_id: str, lane: FinancialLane, currency: str,
-    baseline_minor_units: int, intervention_minor_units: int,
-    scope_ref: str, quality_equivalence_ref: str,
-    projected_status: VerificationStatus = VerificationStatus.PENDING,
-    estimated_status: VerificationStatus = VerificationStatus.UNVERIFIABLE,
-    reconciled_minor_units: int | None = None,
-    independently_verified_minor_units: int | None = None,
+    *,
+    baseline_event: FinancialEvent,
+    intervention_event: FinancialEvent,
+    baseline_evidence: BillingEvidence,
+    intervention_evidence: BillingEvidence,
+    scope_ref: str,
+    quality_equivalence_ref: str,
+    independent_verifier: Any = None,
 ) -> SavingsAssessment:
-    _identity(identity_id)
-    for field, value in (("baseline_minor_units", baseline_minor_units),
-                         ("intervention_minor_units", intervention_minor_units)):
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-            raise FinancialContractError(f"{field} must be a non-negative integer")
-    if reconciled_minor_units is None or independently_verified_minor_units is None:
-        raise FinancialContractError("reconciled and independently verified values remain unavailable until evidence exists")
-    for value in (reconciled_minor_units, independently_verified_minor_units):
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise FinancialContractError("verified savings values must be measured integers")
-    unit = f"{currency} minor currency units"
-    projected = baseline_minor_units - intervention_minor_units
-    estimated = projected
+    """Calculate one-identity, one-lane savings only after authoritative reconciliation.
+
+    The verifier must independently validate the exact reconciliation packet.
+    No verifier means BLOCKED; no numeric verified-savings value is emitted.
+    """
+    if baseline_event.identity_id != intervention_event.identity_id:
+        raise FinancialContractError("cross-identity counterfactual rejected")
+    if baseline_event.lane != intervention_event.lane:
+        raise FinancialContractError("cross-lane counterfactual rejected")
+    if baseline_event.currency != intervention_event.currency:
+        raise FinancialContractError("cross-currency counterfactual rejected")
+    if baseline_event.amount_minor_units is None or intervention_event.amount_minor_units is None:
+        raise FinancialContractError("unknown baseline/intervention is not zero")
+    if not scope_ref or not quality_equivalence_ref:
+        raise FinancialContractError("counterfactual scope and quality-equivalence evidence are required")
+    base = reconcile_identity_event(baseline_event, baseline_evidence)
+    intervention = reconcile_identity_event(intervention_event, intervention_evidence)
+    if independent_verifier is None or not callable(independent_verifier):
+        raise FinancialContractError("independent financial verifier unavailable: BLOCKED")
+    savings = baseline_event.amount_minor_units - intervention_event.amount_minor_units
+    packet = {
+        "identity_id": baseline_event.identity_id,
+        "lane": baseline_event.lane.value,
+        "currency": baseline_event.currency,
+        "baseline_evidence_ref": baseline_evidence.evidence_ref,
+        "intervention_evidence_ref": intervention_evidence.evidence_ref,
+        "baseline_minor_units": baseline_event.amount_minor_units,
+        "intervention_minor_units": intervention_event.amount_minor_units,
+        "savings_minor_units": savings,
+        "scope_ref": scope_ref,
+        "quality_equivalence_ref": quality_equivalence_ref,
+    }
+    if independent_verifier(packet) is not True:
+        raise FinancialContractError("independent savings verification failed: UNVERIFIABLE")
+    unit = f"{baseline_event.currency} minor currency units"
+    lane_evidence = {
+        FinancialLane.API_TOKEN: EvidenceClass.AUTHORITATIVE_BILLING,
+        FinancialLane.SUBSCRIPTION: EvidenceClass.AUTHORITATIVE_SUBSCRIPTION,
+        FinancialLane.INTERNAL_SERVING: EvidenceClass.AUTHORITATIVE_INTERNAL_COST,
+    }[baseline_event.lane]
+    projected_value = baseline_event.amount_minor_units - intervention_event.amount_minor_units
     return SavingsAssessment(
-        identity_id, lane, currency,
-        FinancialMeasure(Decimal(baseline_minor_units), unit, EvidenceClass.COUNTERFACTUAL_MODEL, projected_status),
-        FinancialMeasure(Decimal(intervention_minor_units), unit, EvidenceClass.COUNTERFACTUAL_MODEL, projected_status),
-        FinancialMeasure(Decimal(projected), unit, EvidenceClass.COUNTERFACTUAL_MODEL, projected_status),
-        FinancialMeasure(Decimal(estimated), unit, EvidenceClass.COUNTERFACTUAL_MODEL, estimated_status),
-        FinancialMeasure(Decimal(reconciled_minor_units), unit, EvidenceClass.AUTHORITATIVE_BILLING, VerificationStatus.RECONCILED),
-        FinancialMeasure(Decimal(independently_verified_minor_units), unit, EvidenceClass.AUTHORITATIVE_BILLING, VerificationStatus.INDEPENDENTLY_VERIFIED),
+        baseline_event.identity_id, baseline_event.lane, baseline_event.currency,
+        FinancialMeasure(Decimal(baseline_event.amount_minor_units), unit, lane_evidence, VerificationStatus.RECONCILED),
+        FinancialMeasure(Decimal(intervention_event.amount_minor_units), unit, lane_evidence, VerificationStatus.RECONCILED),
+        FinancialMeasure(Decimal(projected_value), unit, EvidenceClass.COUNTERFACTUAL_MODEL, VerificationStatus.PENDING),
+        FinancialMeasure(Decimal(projected_value), unit, EvidenceClass.COUNTERFACTUAL_MODEL, VerificationStatus.UNVERIFIABLE),
+        FinancialMeasure(Decimal(base.value - intervention.value), unit, lane_evidence, VerificationStatus.RECONCILED),
+        FinancialMeasure(Decimal(savings), unit, lane_evidence, VerificationStatus.INDEPENDENTLY_VERIFIED),
         scope_ref, quality_equivalence_ref,
     )
-
 
 class IdentityFinancialLedger:
     """One independent JSONL hash chain per opaque identity; no shared chain or pooling."""
