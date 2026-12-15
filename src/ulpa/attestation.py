@@ -90,8 +90,9 @@ def attest_numeric_event(
 
     metadata = _numeric_metadata(event_mapping)
     try:
+        event_type = "ULPA_FINANCIAL_EVENT" if "identity_id" in event_mapping else "ULPA_PROVIDER_INVOCATION"
         event = sink.append_event(
-            "ULPA_PROVIDER_INVOCATION",
+            event_type,
             actor="DEVICE",
             metadata=metadata,
         )
