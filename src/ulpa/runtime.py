@@ -168,3 +168,22 @@ class ProviderInvocationRecorder:
         if error is not None:
             raise error
         return result
+
+class IdentityFinancialRecorder:
+    """Append a financial event only to its identity-bound independent ledger."""
+    def __init__(self, ledger) -> None:
+        from .financial import IdentityFinancialLedger
+        if not isinstance(ledger, IdentityFinancialLedger):
+            raise TypeError("ledger must be an IdentityFinancialLedger")
+        self._ledger = ledger
+
+    def record(self, event):
+        from .financial import FinancialEvent
+        if not isinstance(event, FinancialEvent):
+            raise TypeError("record requires FinancialEvent")
+        if event.identity_id != self._ledger.identity_id:
+            raise RuntimeAuditWriteError("financial event identity does not match bound ledger")
+        try:
+            return self._ledger.append(event)
+        except Exception as exc:
+            raise RuntimeAuditWriteError("identity financial append failed") from exc

@@ -17,6 +17,12 @@ from .diamond import AuditDimension, DiamondDecision, verify_invocation
 from .ledger import HashChainLedger, LedgerVerification, LedgerVerificationError
 from .pricing import ListPriceEstimate, RateCard
 from .runtime import ProviderInvocationRecorder
+from .financial import (
+    BillingEvidence, EvidenceClass, EvidenceSource, FinancialContractError,
+    FinancialEvent, FinancialLane, FinancialMeasure, IdentityFinancialLedger,
+    SavingsAssessment, VerificationStatus, calculate_projected_savings,
+    counterfactual_savings, reconcile_identity_event, validate_model_temperature,
+)
 
 __all__ = [
     "AttestationReceipt",
@@ -38,4 +44,8 @@ __all__ = [
     "ListPriceEstimate",
     "RateCard",
     "ProviderInvocationRecorder",
+    "BillingEvidence", "EvidenceClass", "EvidenceSource", "FinancialContractError",
+    "FinancialEvent", "FinancialLane", "FinancialMeasure", "IdentityFinancialLedger",
+    "SavingsAssessment", "VerificationStatus", "calculate_projected_savings",
+    "counterfactual_savings", "reconcile_identity_event", "validate_model_temperature",
 ]

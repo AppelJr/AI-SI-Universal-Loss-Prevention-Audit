@@ -81,6 +81,22 @@ GitHub Copilot's documented usage-metrics API provides daily or 28-day reports a
 
 Unit tests do not advance production gates.
 
+## ULPA-FIN-001 — Identity-isolated financial measurement
+
+See [ULPA-FIN-001.md](ULPA-FIN-001.md) for the additive financial contract.
+
+- Financial records use the separate strict `ulpa.financial/1.0` schema; legacy `ulpa.event/1.0` remains unchanged.
+- Each opaque identity has its own ledger path and independent hash-chain genesis. Cross-identity writes/reconciliation are rejected; no pooling API exists.
+- Subscription economics, API token expenditure, and internal serving costs remain separate accounting lanes and are never summed.
+- Every numeric measure requires a unit, evidence class, and verification status. Unknown remains null; decimal arithmetic rejects binary floats.
+- Projected, estimated, reconciled, and independently verified savings remain distinct.
+- Reconciliation requires same-identity, same-lane authoritative evidence plus independent evidence verification. No provider evidence is fabricated.
+- The model-temperature validator rejects values above 0.3; external serving-path enforcement remains NOT_RUN until real integration is connected.
+- OpenAI / Anthropic / xAI billing evidence remains BLOCKED / NOT_RUN. Production SCAR attestation remains NOT_RUN until real signing and independent verification are wired.
+
+Run the additional financial contract tests with the existing suite:
+`PYTHONPATH=src python -m unittest discover -s tests -v`.
+
 ## Security limits
 A hash chain detects modification relative to the retained chain. It does not authenticate the writer, prove provider origin, establish trusted time, or provide external anchoring. Do not describe a hash-only ledger as signed or provider-verified.
 

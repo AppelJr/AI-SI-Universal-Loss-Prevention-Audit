@@ -211,3 +211,6 @@ def _list_price_summary(rate_card: RateCard | None) -> dict[str, Any] | None:
         "known_total_microunits": 0,
         "total_microunits": None,
     }
+
+# Separate identity-bound financial ledger; it does not share this legacy event chain.
+from .financial import IdentityFinancialLedger

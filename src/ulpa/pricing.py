@@ -102,3 +102,6 @@ class ListPriceEstimate:
 def _round_per_million(token_count: int, rate: int) -> int:
     numerator = token_count * rate
     return (numerator + _TOKENS_PER_MILLION // 2) // _TOKENS_PER_MILLION
+
+# Counterfactual arithmetic is separate from RateCard list-price estimates.
+from .financial import calculate_projected_savings, counterfactual_savings

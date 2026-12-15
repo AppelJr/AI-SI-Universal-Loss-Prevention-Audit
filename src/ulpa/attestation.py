@@ -55,6 +55,8 @@ def _numeric_metadata(event_mapping: Mapping[str, Any]) -> dict[str, Any]:
         "reply_count", "retry_count", "cost_microunits", "currency",
         "measurement_source", "evidence_ref", "evidence_granularity",
         "billing_evidence_kind", "billing_evidence_ref", "entry_hash", "prev_hash",
+        "identity_id", "lane", "amount_minor_units", "evidence_class",
+        "verification_status", "domain", "unit",
     )
     return {key: event_mapping[key] for key in allowed if key in event_mapping}
 
@@ -88,8 +90,9 @@ def attest_numeric_event(
 
     metadata = _numeric_metadata(event_mapping)
     try:
+        event_type = "ULPA_FINANCIAL_EVENT" if "identity_id" in event_mapping else "ULPA_PROVIDER_INVOCATION"
         event = sink.append_event(
-            "ULPA_PROVIDER_INVOCATION",
+            event_type,
             actor="DEVICE",
             metadata=metadata,
         )
@@ -144,3 +147,11 @@ def try_load_gateone_persistent_ledger(
         )
     except Exception:
         return None
+
+def attest_financial_event(sink, financial_event, verifier=None):
+    """SCAR attestation for a financial event; absent real signer remains NOT_RUN/BLOCKED."""
+    from .financial import FinancialEvent
+    if not isinstance(financial_event, FinancialEvent):
+        return AttestationReceipt(AttestationStatus.BLOCKED, "not a validated financial event")
+    mapping = financial_event.to_mapping()
+    return attest_numeric_event(sink, mapping, verifier)

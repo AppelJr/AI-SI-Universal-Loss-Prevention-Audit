@@ -226,3 +226,11 @@ class AuditEvent:
     @staticmethod
     def now_utc() -> str:
         return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+# ULPA-FIN-001 is additive: the ulpa.event/1.0 AuditEvent schema above is unchanged.
+from .financial import (
+    BillingEvidence, EvidenceClass, EvidenceSource, FinancialContractError,
+    FinancialEvent, FinancialLane, FinancialMeasure, SavingsAssessment,
+    VerificationStatus, calculate_projected_savings, counterfactual_savings,
+    reconcile_identity_event, validate_model_temperature, validate_temperature,
+)
