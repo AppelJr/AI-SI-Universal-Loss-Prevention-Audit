@@ -67,14 +67,27 @@ def verify_invocation(event: AuditEvent) -> DiamondDecision:
     return DiamondDecision(True, tuple(passed))
 
 def verify_financial_event(event, ledger_identity: str) -> DiamondDecision:
-    """Fail-closed identity gate for financial events; no cross-identity access."""
-    from .financial import FinancialEvent, FinancialContractError
-    if not isinstance(event, FinancialEvent):
-        return DiamondDecision(False, (), AuditDimension.IDENTITY, "not a financial event")
-    if event.identity_id != ledger_identity:
+    """Verify financial identity, timestamp, context, provenance, and authority in order."""
+    from .financial import FinancialEvent, VerificationStatus
+    if not isinstance(event, FinancialEvent) or event.identity_id != ledger_identity:
         return DiamondDecision(False, (), AuditDimension.IDENTITY, "financial identity/ledger binding mismatch")
-    if event.amount_minor_units is not None and (not event.currency or not event.unit):
-        return DiamondDecision(False, (AuditDimension.IDENTITY,), AuditDimension.CONTEXT, "numeric output missing unit")
-    if event.verification_status.value in ("BLOCKED", "NOT_RUN", "UNVERIFIABLE"):
-        return DiamondDecision(False, (AuditDimension.IDENTITY,), AuditDimension.AUTHORITY, event.verification_status.value)
-    return DiamondDecision(True, tuple(AuditDimension))
+    passed = [AuditDimension.IDENTITY]
+    try:
+        timestamp = datetime.fromisoformat(event.observed_at.replace("Z", "+00:00"))
+        if timestamp.tzinfo is None:
+            raise ValueError("timezone missing")
+    except (ValueError, AttributeError):
+        return DiamondDecision(False, tuple(passed), AuditDimension.TEMPORAL, "invalid financial timestamp")
+    passed.append(AuditDimension.TEMPORAL)
+    if not event.lane or not event.domain or not event.unit or (
+        event.amount_minor_units is not None and not event.currency
+    ):
+        return DiamondDecision(False, tuple(passed), AuditDimension.CONTEXT, "financial unit/domain/currency missing")
+    passed.append(AuditDimension.CONTEXT)
+    if not event.evidence_ref:
+        return DiamondDecision(False, tuple(passed), AuditDimension.PROVENANCE, "financial evidence reference missing")
+    passed.append(AuditDimension.PROVENANCE)
+    if event.verification_status != VerificationStatus.INDEPENDENTLY_VERIFIED:
+        return DiamondDecision(False, tuple(passed), AuditDimension.AUTHORITY, event.verification_status.value)
+    passed.append(AuditDimension.AUTHORITY)
+    return DiamondDecision(True, tuple(passed))
