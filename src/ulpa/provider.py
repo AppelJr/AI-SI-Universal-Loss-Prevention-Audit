@@ -203,3 +203,8 @@ def discarded_tokens_require_measurement(discarded: FieldEvidence) -> bool:
     if discarded.status == EvidenceStatus.NOT_APPLICABLE:
         return True
     return bool(discarded.evidence) and discarded.status == EvidenceStatus.VERIFIED
+
+def reconcile_financial_billing(event, authoritative_evidence):
+    """Identity- and lane-exclusive reconciliation; no provider adapter is implied."""
+    from .financial import reconcile_identity_event
+    return reconcile_identity_event(event, authoritative_evidence)
