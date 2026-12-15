@@ -24,7 +24,8 @@ jobs:
           git init --object-format=sha256 "$GITHUB_WORKSPACE"
           git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/$GITHUB_REPOSITORY"
           auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
-          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_REF"
+          # Fetch the exact event commit. GITHUB_REF is a branch or PR merge ref and can resolve to a different object than GITHUB_SHA.
+git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
           # The authorization header is scoped to this fetch invocation via git -c; it is not persisted.
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
