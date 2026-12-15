@@ -30,7 +30,7 @@ jobs:
 
       - name: Execute one metadata-only OpenAI invocation
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_PROJ_KEY }}
           ULPA_OPENAI_MODEL: gpt-4.1-mini
         shell: bash
         run: |
