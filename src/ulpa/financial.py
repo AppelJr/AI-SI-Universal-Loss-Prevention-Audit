@@ -267,7 +267,7 @@ def reconcile_identity_event(
         raise FinancialContractError("authoritative billing evidence remains BLOCKED until independently verified")
     if evidence_verifier is None or not callable(evidence_verifier) or evidence_verifier(evidence) is not True:
         raise FinancialContractError("billing evidence verifier unavailable or failed: BLOCKED")
-    if event.invocation_ref and evidence.invocation_refs and event.invocation_ref not in evidence.invocation_refs:
+    if event.invocation_ref and event.invocation_ref not in evidence.invocation_refs:
         raise FinancialContractError("billing evidence does not bind this invocation")
     lane_evidence = {
         FinancialLane.API_TOKEN: EvidenceClass.AUTHORITATIVE_BILLING,
