@@ -389,7 +389,10 @@ class IdentityFinancialLedger:
         with _LOCKS_GUARD:
             lock = _LOCKS.setdefault(key, threading.RLock())
         with lock:
-            previous = GENESIS
+            state = self.verify()
+            if not state["valid"]:
+                raise FinancialContractError("refusing append to an invalid identity ledger")
+            previous = state["head_hash"]
             if self.path.exists():
                 for existing in self.iter_entries():
                     if existing.get("identity_id") != self.identity_id:
@@ -444,3 +447,7 @@ def validate_model_temperature(value: Decimal | str | int) -> Decimal:
     if temperature < 0 or temperature > MAX_MODEL_TEMPERATURE:
         raise FinancialContractError("temperature must be between 0 and 0.3 inclusive")
     return temperature
+
+
+# Backward-compatible spelling retained for the initial ULPA-FIN-001 draft.
+validate_temperature = validate_model_temperature
