@@ -133,8 +133,8 @@ class BillingEvidence:
             raise FinancialContractError("duplicate invocation references are forbidden")
         if not isinstance(self.verification_status, VerificationStatus):
             raise FinancialContractError("billing evidence verification status is required")
-        if self.verification_status != VerificationStatus.INDEPENDENTLY_VERIFIED or not self.verifier_ref:
-            raise FinancialContractError("billing evidence remains NOT_RUN/BLOCKED until independently verified with verifier_ref")
+        if self.verifier_ref is not None and not self.verifier_ref.strip():
+            raise FinancialContractError("verifier_ref must be non-empty when supplied")
 
 
 @dataclass(frozen=True, slots=True)
