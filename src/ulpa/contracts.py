@@ -231,6 +231,6 @@ class AuditEvent:
 from .financial import (
     BillingEvidence, EvidenceClass, EvidenceSource, FinancialContractError,
     FinancialEvent, FinancialLane, FinancialMeasure, SavingsAssessment,
-    VerificationStatus, counterfactual_savings, reconcile_identity_event,
-    validate_temperature,
+    VerificationStatus, calculate_projected_savings, counterfactual_savings,
+    reconcile_identity_event, validate_model_temperature, validate_temperature,
 )
