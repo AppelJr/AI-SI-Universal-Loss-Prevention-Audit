@@ -449,9 +449,20 @@ class IdentityFinancialLedger:
         if not self.path.exists():
             return ()
         def rows():
-            with self.path.open(encoding="utf-8") as stream:
-                for line in stream:
-                    yield json.loads(line)
+            # JSONL records must be newline-terminated. Otherwise a later append
+            # would concatenate bytes onto the last record and corrupt the chain.
+            with self.path.open("rb") as stream:
+                for number, raw in enumerate(stream, 1):
+                    if not raw.endswith(b"\n"):
+                        raise FinancialContractError(
+                            f"line {number}: incomplete trailing record"
+                        )
+                    try:
+                        yield json.loads(raw)
+                    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                        raise FinancialContractError(
+                            f"line {number}: invalid JSON record"
+                        ) from exc
         return rows()
 
     def verify(self) -> dict[str, Any]:
@@ -471,7 +482,7 @@ class IdentityFinancialLedger:
                 FinancialEvent.from_mapping({k: v for k, v in body.items() if k != "prev_hash"})
                 previous, count = digest, count + 1
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            errors.append(f"ledger verification failed: {type(exc).__name__}")
+            errors.append(f"ledger verification failed: {type(exc).__name__}: {exc}")
         return {"valid": not errors, "entries": count, "head_hash": previous, "errors": tuple(errors)}
 
 
