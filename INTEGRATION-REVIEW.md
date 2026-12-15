@@ -62,6 +62,6 @@ The feature branch adds a separate `ulpa.financial/1.0` contract without changin
 | Temperature contract | IMPLEMENTED — unit verification pending | `validate_model_temperature` rejects values above 0.3; provider-serving enforcement is NOT_RUN |
 | Domain-specific medical/banking/military/education validation | NOT_RUN | This is an accounting metadata contract, not a clinical or domain decision engine; deployment validation remains separate |
 | Production SCAR signing | NOT_RUN | No real externally provisioned signer, trusted key configuration, durable sink, or independent verifier has been wired |
-| New financial acceptance tests | NOT_RUN pending branch CI | `tests/test_financial.py`; CI must execute and logs must be inspected |
+| New financial acceptance tests | PASS — 60 tests executed | `tests/test_financial.py` plus existing suite; ULPA tests run 113 / job 152374332960, `Ran 60 tests` / `OK`; repository watchdog, SCAR, and runtime conformance also PASS on commit `3b0130e2e0e48ea0a4fef851e88098d6250e1d4f05f8457afab15db48ce14481` |
 
 The tests use local deterministic fixtures only for contract and arithmetic checks. They do not simulate provider integrations, billing exports, or production signatures. A unit-test PASS cannot advance provider evidence or production SCAR gates.
