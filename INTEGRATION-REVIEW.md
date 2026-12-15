@@ -46,3 +46,22 @@ The hook is not connected to the Studio serving router in this repository. The c
 | Watchdog / adapted CI | IMPLEMENTED | Four target workflows, branch-triggered and SHA-256-aware |
 
 **No production certification is implied by unit tests or workflow success.** Missing ledger/signing material remains NOT_RUN or BLOCKED; it must never be converted to PASS.
+
+## ULPA-FIN-001 financial measurement extension
+
+The feature branch adds a separate `ulpa.financial/1.0` contract without changing the existing `ulpa.event/1.0` allowlist or serialized shape.
+
+| Gate | Status | Evidence / remaining dependency |
+|---|---|---|
+| Per-identity financial ledger binding | IMPLEMENTED — unit verification pending | `IdentityFinancialLedger`; one hashed storage path and genesis per identity; append rejects identity mismatch |
+| Cross-identity aggregation | NOT IMPLEMENTED | No pooling or cross-identity aggregation API is provided |
+| Subscription / API / internal serving lanes | IMPLEMENTED — unit verification pending | Separate `FinancialLane` values and lane-specific authoritative evidence sources |
+| Projected savings arithmetic | IMPLEMENTED — unit verification pending | Exact integer minor-unit delta; `COUNTERFACTUAL_MODEL / PENDING` |
+| Billing reconciliation | BLOCKED | Requires authoritative evidence for the same identity/lane plus an independent evidence verifier; no live provider evidence adapter exists |
+| Independently verified savings | BLOCKED | Requires reconciled baseline/intervention evidence and an independent verifier of the exact counterfactual packet |
+| Temperature contract | IMPLEMENTED — unit verification pending | `validate_model_temperature` rejects values above 0.3; provider-serving enforcement is NOT_RUN |
+| Domain-specific medical/banking/military/education validation | NOT_RUN | This is an accounting metadata contract, not a clinical or domain decision engine; deployment validation remains separate |
+| Production SCAR signing | NOT_RUN | No real externally provisioned signer, trusted key configuration, durable sink, or independent verifier has been wired |
+| New financial acceptance tests | NOT_RUN pending branch CI | `tests/test_financial.py`; CI must execute and logs must be inspected |
+
+The tests use local deterministic fixtures only for contract and arithmetic checks. They do not simulate provider integrations, billing exports, or production signatures. A unit-test PASS cannot advance provider evidence or production SCAR gates.
