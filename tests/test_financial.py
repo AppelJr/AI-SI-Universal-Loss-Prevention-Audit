@@ -133,8 +133,21 @@ class IdentityIsolationTests(unittest.TestCase):
             ledger.append(financial_event())
             entry = json.loads(ledger.path.read_text(encoding="utf-8"))
             entry["amount_minor_units"] = 999999
-            ledger.path.write_text(json.dumps(entry) + "\\n", encoding="utf-8")
+            ledger.path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
             self.assertFalse(ledger.verify()["valid"])
+            with self.assertRaisesRegex(FinancialContractError, "invalid identity ledger"):
+                ledger.append(financial_event(amount=2000))
+
+    def test_incomplete_trailing_record_fails_and_refuses_append(self):
+        with tempfile.TemporaryDirectory() as root:
+            ledger = IdentityFinancialLedger(root, IDENTITY_A)
+            ledger.append(financial_event())
+            raw = ledger.path.read_bytes()
+            self.assertTrue(raw.endswith(b"\n"))
+            ledger.path.write_bytes(raw[:-1])
+            state = ledger.verify()
+            self.assertFalse(state["valid"])
+            self.assertIn("incomplete trailing record", " ".join(state["errors"]))
             with self.assertRaisesRegex(FinancialContractError, "invalid identity ledger"):
                 ledger.append(financial_event(amount=2000))
 
