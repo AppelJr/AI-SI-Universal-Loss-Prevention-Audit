@@ -257,10 +257,14 @@ def reconcile_identity_event(
         raise FinancialContractError("billing evidence verifier unavailable or failed: BLOCKED")
     if event.invocation_ref and evidence.invocation_refs and event.invocation_ref not in evidence.invocation_refs:
         raise FinancialContractError("billing evidence does not bind this invocation")
+    lane_evidence = {
+        FinancialLane.API_TOKEN: EvidenceClass.AUTHORITATIVE_BILLING,
+        FinancialLane.SUBSCRIPTION: EvidenceClass.AUTHORITATIVE_SUBSCRIPTION,
+        FinancialLane.INTERNAL_SERVING: EvidenceClass.AUTHORITATIVE_INTERNAL_COST,
+    }[event.lane]
     return FinancialMeasure(
         Decimal(evidence.amount_minor_units), f"{evidence.currency} minor currency units",
-        EvidenceClass.AUTHORITATIVE_BILLING if event.lane == FinancialLane.API_TOKEN else event.evidence_class,
-        VerificationStatus.RECONCILED,
+        lane_evidence, VerificationStatus.RECONCILED,
     )
 
 
@@ -400,11 +404,17 @@ class IdentityFinancialLedger:
             if not state["valid"]:
                 raise FinancialContractError("refusing append to an invalid identity ledger")
             previous = state["head_hash"]
+            seen_event_ids: set[str] = set()
             if self.path.exists():
                 for existing in self.iter_entries():
                     if existing.get("identity_id") != self.identity_id:
                         raise FinancialContractError("identity contamination detected in ledger")
+                    if existing.get("event_id") in seen_event_ids:
+                        raise FinancialContractError("duplicate event_id already exists in identity ledger")
+                    seen_event_ids.add(existing.get("event_id"))
                     previous = existing["entry_hash"]
+            if event.event_id in seen_event_ids:
+                raise FinancialContractError("duplicate event_id rejected")
             body = event.to_mapping()
             body["prev_hash"] = previous
             digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
