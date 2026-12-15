@@ -238,7 +238,9 @@ def _lane_source(lane: FinancialLane, source: EvidenceSource) -> bool:
     }[lane]
 
 
-def reconcile_identity_event(event: FinancialEvent, evidence: BillingEvidence) -> FinancialMeasure:
+def reconcile_identity_event(
+    event: FinancialEvent, evidence: BillingEvidence, *, evidence_verifier: Any = None
+) -> FinancialMeasure:
     if event.identity_id != evidence.identity_id:
         raise FinancialContractError("cross-identity billing evidence rejected")
     if event.lane != evidence.lane:
@@ -249,6 +251,10 @@ def reconcile_identity_event(event: FinancialEvent, evidence: BillingEvidence) -
         raise FinancialContractError("authoritative billing mismatch; quarantine required")
     if event.billing_evidence_ref != evidence.evidence_ref:
         raise FinancialContractError("billing evidence reference mismatch")
+    if evidence.verification_status != VerificationStatus.INDEPENDENTLY_VERIFIED or not evidence.verifier_ref:
+        raise FinancialContractError("authoritative billing evidence remains BLOCKED until independently verified")
+    if evidence_verifier is None or not callable(evidence_verifier) or evidence_verifier(evidence) is not True:
+        raise FinancialContractError("billing evidence verifier unavailable or failed: BLOCKED")
     if event.invocation_ref and evidence.invocation_refs and event.invocation_ref not in evidence.invocation_refs:
         raise FinancialContractError("billing evidence does not bind this invocation")
     return FinancialMeasure(
@@ -318,6 +324,7 @@ def counterfactual_savings(
     intervention_evidence: BillingEvidence,
     scope_ref: str,
     quality_equivalence_ref: str,
+    billing_evidence_verifier: Any = None,
     independent_verifier: Any = None,
 ) -> SavingsAssessment:
     """Calculate one-identity, one-lane savings only after authoritative reconciliation.
@@ -335,8 +342,8 @@ def counterfactual_savings(
         raise FinancialContractError("unknown baseline/intervention is not zero")
     if not scope_ref or not quality_equivalence_ref:
         raise FinancialContractError("counterfactual scope and quality-equivalence evidence are required")
-    base = reconcile_identity_event(baseline_event, baseline_evidence)
-    intervention = reconcile_identity_event(intervention_event, intervention_evidence)
+    base = reconcile_identity_event(baseline_event, baseline_evidence, evidence_verifier=billing_evidence_verifier)
+    intervention = reconcile_identity_event(intervention_event, intervention_evidence, evidence_verifier=billing_evidence_verifier)
     if independent_verifier is None or not callable(independent_verifier):
         raise FinancialContractError("independent financial verifier unavailable: BLOCKED")
     savings = baseline_event.amount_minor_units - intervention_event.amount_minor_units
