@@ -36,7 +36,7 @@ The hook is not connected to the Studio serving router in this repository. The c
 | Gate | Status | Evidence / remaining dependency |
 |---|---|---|
 | ULPA runtime recorder implementation | IMPLEMENTED | `src/ulpa/runtime.py`; tests in `tests/test_runtime.py` |
-| Runtime recorder unit tests | NOT_RUN until branch CI completes | Must inspect actual GitHub job logs |
+| Runtime recorder unit tests | PASS — 45 tests executed | PR #11 run [49434565430](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/runs/49434565430), commit `85e3b18355ef0cd06bf7ff11f2369e96bc668708b59a5d6881157850cedf4725`; unittest log ends `Ran 45 tests` / `OK` |
 | Studio serving-router integration | BLOCKED | Requires a separate change to the serving repository and real provider call sites |
 | OpenAI / Anthropic / xAI per-invocation usage | BLOCKED | The inspected serving paths do not establish authoritative per-call usage/billing evidence |
 | SCAR hash-chain integrity | TESTABLE | Target JSONL ledger verifier |
