@@ -145,3 +145,18 @@ The zeroes above are illustrative envelope defaults only; production adapters mu
 ## 8. Compatibility decision
 
 **Compatible by adapter, not by schema conflation.** The sales schema is an operational source model. WM receives privacy-safe numeric aggregates. ULPA continues to record only actual AI provider invocations and their invocation-level evidence. Both may feed separately typed SCAR evidence and read-only projections. No production compatibility or runtime connection is claimed until the acceptance gates above pass against a pinned source database and implementation commit.
+
+
+## 9. Cryptographic packet signing — liboqs only
+
+The v2.4.0 browser draft's PBKDF2-derived HMAC-SHA-256 packet signature is **not accepted** for ULPA signing. The packet-signing implementation must use **liboqs ML-DSA-87 (FIPS 204)** through the native/backend signer. No HMAC, passphrase-derived MAC key, Ed25519 downgrade, or silent fallback is permitted.
+
+- The existing SHA-256 JSONL chain remains a chain-integrity mechanism; it is not signer authentication and is not relabelled as a PQC signature.
+- Packet signing is detached: canonicalize the packet without a `signature` member, prepend the domain-separation string `ULPA-PACKET-SIGNATURE/1.0\0`, and sign those exact bytes with liboqs `ML-DSA-87`.
+- Signature envelope fields: `schema=ulpa.packet-signature/1.0`, `algorithm=ML-DSA-87`, configured `key_id`, and base64 signature bytes.
+- Verification must use a separately provisioned trusted public key and liboqs verification. Signature presence is never sufficient for VERIFIED.
+- Private keys are provisioned and stored outside Git, loaded only by a backend process from a protected file/HSM boundary. On POSIX, key files must exclude group/other permissions. Never store keys, passphrases, or credentials in browser localStorage, packet exports, source control, or SCAR metadata.
+- Browser UI must call the authenticated local/backend signing endpoint. Web Crypto may be used for non-authoritative UI functions, but not to sign or claim a ULPA packet is cryptographically verified.
+- If liboqs, the configured ML-DSA-87 implementation, the key, or trusted public key is unavailable, signing/verification fails closed. No HMAC compatibility mode.
+
+The repository already declares `liboqs-python` in `requirements.txt`; the new backend module is `src/ulpa/signing.py`. Its test fixtures exercise interface behavior only and do not establish real liboqs runtime verification. Actual ML-DSA-87 key provisioning, sign/verify, interoperability, and deployment tests remain NOT_RUN until executed in the target environment.
