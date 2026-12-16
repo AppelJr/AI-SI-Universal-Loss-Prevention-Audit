@@ -1,9 +1,6 @@
 name: OpenAI project-key live smoke
 
 on:
-  push:
-    branches:
-      - fix/provider-council-python314-warning-20261216
   workflow_dispatch:
     inputs:
       pr_number:
