@@ -146,20 +146,43 @@ jobs:
         run: python scripts/reviewers/provider_review.py
 
   duck:
-    name: Duck review — blocked pending verified endpoint
+    name: DuckDuckGo web research
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     outputs:
-      status: ${{ steps.blocked.outputs.status }}
+      status: ${ steps.research.outputs.status || (steps.research.outcome == 'failure' && 'FAIL') || steps.diff.outputs.status || 'NOT_RUN' }
     steps:
-      - name: Record explicit block
-        id: blocked
+      - name: Fetch trusted base commit with SHA-256 Git
+        env:
+          GH_TOKEN: ${ secrets.GITHUB_TOKEN }
+          BOOTSTRAP_SHA: ${ github.sha }
+        shell: bash
         run: |
-          echo 'status=BLOCKED' >> "$GITHUB_OUTPUT"
-          {
-            echo '## Duck review: **BLOCKED**'
-            echo
-            echo 'No verified DuckAI review endpoint/contract is configured. No request was sent.'
-          } >> "$GITHUB_STEP_SUMMARY"
+          set -Eeuo pipefail
+          [[ "$BOOTSTRAP_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$BOOTSTRAP_SHA"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$BOOTSTRAP_SHA"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Prepare bounded text-only PR diff
+        id: diff
+        continue-on-error: true
+        env:
+          PR_BASE_SHA: ${ github.event.pull_request.base.sha }
+          PR_NUMBER: ${ github.event.pull_request.number }
+          GH_TOKEN: ${ secrets.GITHUB_TOKEN }
+        run: python scripts/reviewers/prepare_diff.py
+      - name: Research changed dependencies and security controls with DuckDuckGo
+        id: research
+        if: steps.diff.outcome == 'success'
+        continue-on-error: true
+        run: python scripts/reviewers/duck_research.py
 
   council-result:
     name: Council result
