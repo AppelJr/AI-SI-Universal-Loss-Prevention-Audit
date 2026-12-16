@@ -3,6 +3,20 @@
 
 **Status:** Foundation implementation; not production-certified.
 
+### Evidence status reconciliation — 2026-12-15
+
+The repository ledger and the separately captured iSH device-signing evidence are different evidence surfaces. Their statuses must not be combined:
+
+| Evidence surface | Algorithm / mechanism | Current status | What it establishes |
+|---|---|---|---|
+| ULPA application ledger (`src/ulpa/ledger.py`) | SHA-256 append-only JSONL hash chain | Implemented; integrity is locally verifiable when a ledger exists | Ledger continuity and tamper detection relative to the retained chain; not signer identity or provider origin |
+| Device-side SCAR event (`scar-event.json`) | OpenSSH Ed25519, namespace `scar` | Signature verification and tamper rejection are evidenced in the supplied iSH transcript | Authenticity/integrity of that specific signed event under the listed trusted signer |
+| Device attribution receipt and final-seal artifacts | Ed25519 / SHA3-512 artifact digests | Reported verified by the owner; the supplied final-seal excerpt includes digests and final status but not the verifier success line | Evidence limited to those named device artifacts; not proof of ULPA runtime integration |
+| ULPA-to-GateOne signed SCAR adapter (`src/ulpa/attestation.py`, `src/ulpa/runtime.py`) | Sink contract plus independent verifier callback | Integration boundary implemented; live durable sink and independent production verifier NOT_RUN / NOT_VERIFIED | No claim that production ULPA invocations currently reach a persistent, owner-rooted signed SCAR ledger |
+| Production provider instrumentation and billing evidence | Provider-specific adapters and authoritative evidence | BLOCKED / NOT_RUN as detailed in the gates below | No production invocation accounting or billing reconciliation claim |
+
+The device-side Ed25519 evidence does **not** replace or upgrade the ULPA application's SHA-256 ledger. Conversely, the ULPA hash-chain description does **not** negate the separately verified device signatures. The two mechanisms serve different purposes and remain separately reported until a live, durable, independently verified adapter connects them.
+
 ULPA identifies and reduces operational loss in AI/software-intelligence workflows without collecting prompts, completions, embeddings, credentials, or raw provider payloads.
 
 ## Scope
