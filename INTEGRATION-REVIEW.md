@@ -25,6 +25,17 @@ The target workflows fetch the exact SHA-256 commit using native Git. They do no
 6. Source `backend/inference/xai_adapter.js` explicitly returns `CALL_NOT_IMPLEMENTED` even when configured. Source `backend/inference/router.js` currently routes external execution through that adapter. The company-pipe layer accepts an injected adapter rather than implementing provider HTTP. These files do not demonstrate live xAI provider invocation instrumentation.
 7. Source model-selection code normalizes aliases and the generic sovereign API wrapper returns response text; the inspected path does not expose independently verified per-invocation token and billing evidence for OpenAI, Anthropic, and xAI.
 
+## Evidence-surface reconciliation — 2026-12-15
+
+The device-side Ed25519 evidence supplied in the iSH recovery transcript and the ULPA application ledger are separate systems:
+
+- The device transcript contains a successful OpenSSH Ed25519 verification for the named `scar-event.json` under namespace `scar`, and a tamper-test rejection for the modified event. The owner reports the attribution receipt and final-seal signature checks as completed; the supplied final-seal excerpt includes SHA3-512 digests and a final status line, but not the verifier's success line.
+- ULPA's `HashChainLedger` remains a SHA-256 JSONL integrity chain. Its verifier establishes chain continuity only; it does not authenticate a signer or provider.
+- `src/ulpa/attestation.py` defines the signed-SCAR sink and independent-verifier boundary. `src/ulpa/runtime.py` can call that boundary when a sink and verifier are configured. This code does not establish that a persistent GateOne sink, owner-rooted trust configuration, and independent verifier are connected in the live serving runtime.
+- Therefore, device-artifact signature verification may be reported as device evidence, while ULPA production signed-SCAR integration remains NOT_RUN / NOT_VERIFIED until the actual runtime connection and restart-time verification are demonstrated.
+
+These statements are complementary, not contradictory: a signature on a device-side artifact is not proof that every ULPA runtime event is signed, persisted, or independently verified.
+
 ## What the new ULPA runtime hook does
 
 `ProviderInvocationRecorder` wraps a synchronous or asynchronous provider call and creates a unique invocation reference for each actual call. The caller supplies an opaque question reference and an event factory that extracts only allowlisted metadata. The ledger receives the validated `AuditEvent`, never the raw provider result. Provider errors are recorded as failed invocations and then re-raised. A claimed VERIFIED event is downgraded to UNVERIFIABLE/QUARANTINE unless an independent verifier explicitly returns true.
