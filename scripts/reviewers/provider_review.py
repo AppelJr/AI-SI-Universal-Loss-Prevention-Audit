@@ -21,6 +21,46 @@ MAX_RESPONSE_BYTES = 2_000_000
 class ReviewError(Exception):
     pass
 
+
+class ProviderBlockedError(ReviewError):
+    pass
+
+
+def normalize_api_key(value: str) -> str:
+    """Accept a raw key or common secret-store formatting without logging it."""
+    key = value.strip()
+    if key[:7].lower() == "bearer ":
+        key = key[7:].strip()
+    if len(key) >= 2 and key[0] == key[-1] and key[0] in ("'", '"'):
+        key = key[1:-1].strip()
+    if not key or any(ch.isspace() for ch in key):
+        raise ReviewError("provider credential is empty or contains internal whitespace")
+    return key
+
+
+def _safe_http_error(exc: urllib.error.HTTPError) -> str:
+    """Expose provider error codes and request IDs, never response messages or credentials."""
+    error_type = "unknown"
+    error_code = "unknown"
+    try:
+        payload = json.loads(exc.read(8192))
+        error = payload.get("error", {}) if isinstance(payload, dict) else {}
+        if isinstance(error, dict):
+            for field, target in (("type", "type"), ("code", "code")):
+                value = error.get(field)
+                if isinstance(value, str) and value and all(ch.isalnum() or ch in "._-" for ch in value):
+                    if target == "type":
+                        error_type = value[:80]
+                    else:
+                        error_code = value[:80]
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        pass
+    request_id = ""
+    if exc.headers:
+        request_id = exc.headers.get("x-request-id", "") or exc.headers.get("request-id", "")
+    suffix = f"; request_id={request_id[:120]}" if request_id else ""
+    return f"provider returned HTTP {exc.code}; error_type={error_type}; error_code={error_code}{suffix}"
+
 class ProviderRequest:
     def __init__(self, url: str, headers: dict[str, str], body: dict[str, Any]):
         self.url = url
@@ -29,6 +69,7 @@ class ProviderRequest:
 
 def build_provider_request(provider: str, model: str, key: str, prompt: str) -> ProviderRequest:
     """Map the normalized council request to the provider's documented HTTP contract."""
+    key = normalize_api_key(key)
     if provider == "openai":
         return ProviderRequest("https://api.openai.com/v1/responses",
             {"Authorization": f"Bearer {key}"},
@@ -57,7 +98,10 @@ def request_json(request: ProviderRequest) -> tuple[dict[str, Any], dict[str, st
                 raise ReviewError(f"provider returned HTTP {response.status}")
             response_headers = {k.lower(): v for k, v in response.headers.items()}
     except urllib.error.HTTPError as exc:
-        raise ReviewError(f"provider returned HTTP {exc.code}") from None
+        detail = _safe_http_error(exc)
+        if "error_code=ip_not_authorized" in detail:
+            raise ProviderBlockedError(detail) from None
+        raise ReviewError(detail) from None
     except (urllib.error.URLError, TimeoutError) as exc:
         raise ReviewError(f"provider transport failure: {type(exc).__name__}") from None
     try:
@@ -150,6 +194,8 @@ def main() -> int:
         if request_id:
             usage_line += f"; provider_request_id: {request_id[:200]}"
         return finish("PASS", usage_line + "\n\n### Findings\n\n" + findings, 0)
+    except ProviderBlockedError as exc:
+        return finish("BLOCKED", str(exc), 78)
     except ReviewError as exc:
         return finish("FAIL", str(exc), 1)
 

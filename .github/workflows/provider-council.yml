@@ -15,7 +15,8 @@ concurrency:
 jobs:
   openai:
     name: OpenAI review
-    runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.OPENAI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     timeout-minutes: 8
     outputs:
       status: ${{ steps.review.outputs.status || (steps.review.outcome == 'failure' && 'FAIL') || (steps.review.outcome == 'success' && 'NOT_RUN') || steps.diff.outputs.status || 'NOT_RUN' }}
@@ -53,7 +54,7 @@ jobs:
         env:
           REVIEW_PROVIDER: openai
           PR_IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
-          REVIEW_MODEL: ${{ vars.OPENAI_REVIEW_MODEL }}
+          REVIEW_MODEL: ${{ vars.OPENAI_REVIEW_MODEL || 'gpt-6.3-astra' }}
           REVIEW_API_KEY: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.OPENAI_PROJ_KEY || '' }}
         run: python scripts/reviewers/provider_review.py
 
