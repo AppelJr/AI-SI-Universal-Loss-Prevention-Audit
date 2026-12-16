@@ -4,11 +4,11 @@
 
 This workflow performs independent, read-only reviews of a pull-request diff. It does not post PR comments or reviews, approve, request changes, merge, push, deploy, or alter repository state. Findings and per-call usage metadata are written to the corresponding GitHub Actions job summary only. The four lanes are OpenAI, Anthropic, xAI/Grok, and Duck. Duck is deliberately BLOCKED until an owner-verified DuckAI endpoint and request contract exist; no Duck request is sent.
 
-The workflow grants only contents: read and pull-requests: read. Provider credentials are scoped to the individual provider invocation step. Each provider runs in a separate job. Fork PRs do not receive repository secrets and are reported as BLOCKED, not as successful reviews.
+The workflow uses `pull_request_target` so the workflow and helper scripts execute from the trusted default branch, not from the PR head. It never checks out or executes PR code; it fetches the PR head only as Git objects and reads the diff. It grants only contents: read and pull-requests: read. Provider credentials are scoped to the individual provider invocation step and are conditionally withheld from fork PRs. Fork PRs are explicitly reported as BLOCKED before any provider request.
 
 ## Diff safety
 
-Each lane checks out the trusted PR base commit, fetches the PR head ref, and computes the actual base-to-head diff. The diff is rejected before any provider call if it is empty, contains binary changes, exceeds 180,000 bytes, or matches the credential/private-key denylist. No full repository archive or conversation history is sent. The diff is submitted only to the provider for that lane.
+Each lane bootstraps the trusted default-branch commit using SHA-256 Git, fetches the PR base commit if it is not already present, fetches the PR head ref as Git objects, and computes the actual base-to-head diff. No PR-head file or script is executed. The diff is rejected before any provider call if it is empty, contains binary changes, exceeds 180,000 bytes, or matches the credential/private-key denylist. No full repository archive or conversation history is sent. The diff is submitted only to the provider for that lane.
 
 ## Required GitHub configuration
 
