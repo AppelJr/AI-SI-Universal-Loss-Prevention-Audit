@@ -54,6 +54,7 @@ class CouncilChainTests(unittest.TestCase):
 
     def test_model_lane_requires_reasoning_or_explicit_truncation(self):
         sub = record("cycle-1", "sub-1")
+        sub.sequence = 0
         sub.reasoning_output = ""
         with self.assertRaises(ValidationError):
             sub.seal()
