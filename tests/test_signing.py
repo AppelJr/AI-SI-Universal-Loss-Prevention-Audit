@@ -21,13 +21,17 @@ class _FakeSignature:
     def __exit__(self, *args):
         return False
 
-    def sign(self, message):
-        if not self.secret_key:
-            raise AssertionError("missing private key")
-        return b"fake-signature:" + message[:8]
+    def sign_with_ctx_str(self, message, context):
+        if not self.secret_key or context != b"ULPA-PACKET-SIGNATURE/1.0":
+            raise AssertionError("missing key or wrong ML-DSA context")
+        return b"fake-signature:" + context + message[:8]
 
-    def verify(self, message, signature, public_key):
-        return signature == b"fake-signature:" + message[:8] and public_key == b"trusted-public"
+    def verify_with_ctx_str(self, message, signature, context, public_key):
+        return (
+            signature == b"fake-signature:" + context + message[:8]
+            and context == b"ULPA-PACKET-SIGNATURE/1.0"
+            and public_key == b"trusted-public"
+        )
 
 
 class _FakeOQS:
