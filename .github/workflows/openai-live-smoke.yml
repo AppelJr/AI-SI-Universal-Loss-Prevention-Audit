@@ -65,6 +65,6 @@ jobs:
         env:
           REVIEW_PROVIDER: openai
           PR_IS_FORK: "false"
-          REVIEW_MODEL: ${{ vars.OPENAI_REVIEW_MODEL }}
+          REVIEW_MODEL: ${{ vars.OPENAI_REVIEW_MODEL || 'gpt-6.3-astra' }}
           REVIEW_API_KEY: ${{ secrets.OPENAI_PROJ_KEY }}
         run: python scripts/reviewers/provider_review.py
