@@ -81,7 +81,7 @@ def sign_packet(
     message = DOMAIN + canonical_json(packet)
     try:
         with oqs.Signature(ALGORITHM, secret_key=secret_key) as signer:
-            signature = signer.sign(message)
+            signature = signer.sign_with_ctx_str(canonical_json(packet), CONTEXT)
     except Exception as exc:
         raise LibOQSError(f"liboqs ML-DSA-87 signing failed: {type(exc).__name__}") from exc
     if not isinstance(signature, bytes) or not signature:
@@ -113,7 +113,7 @@ def verify_packet(
             return False
         oqs = _oqs_module()
         with oqs.Signature(ALGORITHM) as verifier:
-            return verifier.verify(DOMAIN + canonical_json(packet), signature, public_key) is True
+            return verifier.verify_with_ctx_str(canonical_json(packet), signature, CONTEXT, public_key) is True
     except (KeyError, ValueError, TypeError, LibOQSError):
         return False
     except Exception:
