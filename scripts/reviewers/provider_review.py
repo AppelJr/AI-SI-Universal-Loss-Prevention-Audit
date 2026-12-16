@@ -68,6 +68,8 @@ def main() -> int:
 
     if provider not in ("openai", "anthropic", "xai"):
         return finish("FAIL", "Unsupported provider configuration.", 1)
+    if os.environ.get("PR_IS_FORK", "").lower() == "true":
+        return finish("BLOCKED", "Fork PR provider calls are disabled by policy.", 78)
     if not key:
         return finish("BLOCKED", "Required provider secret is unavailable (fork PRs do not receive repository secrets).", 78)
     if not model:
