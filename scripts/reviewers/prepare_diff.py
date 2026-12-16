@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare a bounded, text-only PR diff from trusted base-branch code."""
 from __future__ import annotations
+import base64
 import os
 import re
 import subprocess
@@ -27,7 +28,11 @@ def main() -> int:
     if not pr.isdigit():
         raise SystemExit("FAIL: invalid PR number")
     target = f"refs/remotes/pull/{pr}/head"
-    run("git", "fetch", "--no-tags", "--depth=1", "origin", f"refs/pull/{pr}/head:{target}")
+    token = os.environ.get("GH_TOKEN", "")
+    if not token:
+        raise SystemExit("BLOCKED: read-only GitHub token unavailable")
+    auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    run("git", "-c", f"http.extraheader=AUTHORIZATION: basic {auth}", "fetch", "--no-tags", "--depth=1", "origin", f"refs/pull/{pr}/head:{target}")
     head = run("git", "rev-parse", target).decode().strip()
     if not re.fullmatch(r"[0-9a-f]{40,64}", head):
         raise SystemExit("FAIL: fetched head SHA invalid")
