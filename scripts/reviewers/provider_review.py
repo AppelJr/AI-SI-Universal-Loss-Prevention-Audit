@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Read-only provider review. Never posts comments or stores raw API payloads."""
+"""Read-only provider review using explicit provider API adapters."""
 from __future__ import annotations
 import json
 import os
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 PROMPT_PREFIX = (
     "You are an independent code reviewer. Review only the supplied unified diff. "
@@ -14,42 +16,89 @@ PROMPT_PREFIX = (
     "the concrete defect, impact, and minimal remediation. Do not claim tests ran. "
     "If no findings, say so explicitly. This is review-only: do not propose or perform writes.\n\nDIFF:\n"
 )
+MAX_DIFF_BYTES = 180_000
+MAX_RESPONSE_BYTES = 2_000_000
 
 class ReviewError(Exception):
     pass
 
-def request_json(url: str, headers: dict[str, str], body: dict) -> dict:
-    data = json.dumps(body, separators=(",", ":")).encode()
-    req = urllib.request.Request(url, data=data, headers={**headers, "Content-Type": "application/json"}, method="POST")
+@dataclass(frozen=True)
+class ProviderRequest:
+    url: str
+    headers: dict[str, str]
+    body: dict[str, Any]
+
+def build_provider_request(provider: str, model: str, key: str, prompt: str) -> ProviderRequest:
+    """Map the normalized council request to the provider's documented HTTP contract."""
+    if provider == "openai":
+        return ProviderRequest("https://api.openai.com/v1/responses",
+            {"Authorization": f"Bearer {key}"},
+            {"model": model, "input": prompt, "store": False})
+    if provider == "xai":
+        return ProviderRequest("https://api.x.ai/v1/responses",
+            {"Authorization": f"Bearer {key}"},
+            {"model": model, "input": prompt, "store": False})
+    if provider == "anthropic":
+        return ProviderRequest("https://api.anthropic.com/v1/messages",
+            {"x-api-key": key, "anthropic-version": "2023-06-01"},
+            {"model": model, "max_tokens": 2500,
+             "messages": [{"role": "user", "content": prompt}]})
+    raise ReviewError("unsupported provider")
+
+def request_json(request: ProviderRequest) -> tuple[dict[str, Any], dict[str, str]]:
+    data = json.dumps(request.body, separators=(",", ":")).encode()
+    req = urllib.request.Request(request.url, data=data,
+        headers={**request.headers, "Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=90) as response:
-            raw = response.read(2_000_000)
+            raw = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_RESPONSE_BYTES:
+                raise ReviewError("provider response exceeded the configured size ceiling")
             if response.status < 200 or response.status >= 300:
                 raise ReviewError(f"provider returned HTTP {response.status}")
+            response_headers = {k.lower(): v for k, v in response.headers.items()}
     except urllib.error.HTTPError as exc:
         raise ReviewError(f"provider returned HTTP {exc.code}") from None
     except (urllib.error.URLError, TimeoutError) as exc:
         raise ReviewError(f"provider transport failure: {type(exc).__name__}") from None
     try:
         parsed = json.loads(raw)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, UnicodeDecodeError):
         raise ReviewError("provider returned invalid JSON") from None
     if not isinstance(parsed, dict):
         raise ReviewError("provider response was not a JSON object")
-    return parsed
+    return parsed, response_headers
 
-def extract(provider: str, payload: dict) -> tuple[str, dict]:
+def extract(provider: str, payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     usage = payload.get("usage") or {}
+    if not isinstance(usage, dict):
+        usage = {}
     if provider in ("openai", "xai"):
+        status = payload.get("status")
+        if status is not None and status != "completed":
+            raise ReviewError(f"provider response did not complete (status={status})")
         parts = []
         for item in payload.get("output", []):
-            for content in item.get("content", []) if isinstance(item, dict) else []:
+            if not isinstance(item, dict):
+                continue
+            for content in item.get("content", []):
                 if isinstance(content, dict) and content.get("type") in ("output_text", "text"):
-                    parts.append(content.get("text", ""))
-        return "\n".join(x for x in parts if x), usage
+                    value = content.get("text")
+                    if isinstance(value, str):
+                        parts.append(value)
+        return "\n".join(parts), usage
     if provider == "anthropic":
-        return "\n".join(b.get("text", "") for b in payload.get("content", []) if isinstance(b, dict) and b.get("type") == "text"), usage
+        parts = []
+        for block in payload.get("content", []):
+            if isinstance(block, dict) and block.get("type") == "text":
+                value = block.get("text")
+                if isinstance(value, str):
+                    parts.append(value)
+        return "\n".join(parts), usage
     raise ReviewError("unsupported provider")
+
+def numeric_count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 def main() -> int:
     provider = os.environ.get("REVIEW_PROVIDER", "")
@@ -73,32 +122,34 @@ def main() -> int:
     if not key:
         return finish("BLOCKED", "Required provider secret is unavailable (fork PRs do not receive repository secrets).", 78)
     if not model:
-        return finish("BLOCKED", "Required repository variable REVIEW_MODEL is not configured.", 78)
+        return finish("BLOCKED", "Required repository model variable is not configured.", 78)
     diff_path = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "ulpa-pr-review.diff"
     if not diff_path.is_file():
         return finish("FAIL", "Bounded diff file is missing.", 1)
-    diff = diff_path.read_text(encoding="utf-8", errors="strict")
-    if not diff or len(diff.encode()) > 180_000:
-        return finish("BLOCKED", "Diff is empty or exceeds the configured size ceiling.", 78)
-    prompt = PROMPT_PREFIX + diff
     try:
-        if provider == "openai":
-            payload = request_json("https://api.openai.com/v1/responses", {"Authorization": f"Bearer {key}"}, {"model": model, "input": prompt, "store": False})
-        elif provider == "xai":
-            payload = request_json("https://api.x.ai/v1/responses", {"Authorization": f"Bearer {key}"}, {"model": model, "input": prompt, "store": False})
-        else:
-            payload = request_json("https://api.anthropic.com/v1/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"}, {"model": model, "max_tokens": 2500, "messages": [{"role": "user", "content": prompt}]})
+        diff_bytes = diff_path.read_bytes()
+        if not diff_bytes or len(diff_bytes) > MAX_DIFF_BYTES:
+            return finish("BLOCKED", "Diff is empty or exceeds the configured size ceiling.", 78)
+        diff = diff_bytes.decode("utf-8", "strict")
+    except (OSError, UnicodeDecodeError):
+        return finish("FAIL", "Bounded diff could not be read as UTF-8.", 1)
+    try:
+        request = build_provider_request(provider, model, key, PROMPT_PREFIX + diff)
+        payload, response_headers = request_json(request)
         findings, usage = extract(provider, payload)
         if not findings.strip():
             raise ReviewError("provider response contained no review text")
-        input_tokens = usage.get("input_tokens", usage.get("prompt_tokens"))
-        output_tokens = usage.get("output_tokens", usage.get("completion_tokens"))
-        numeric = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
-        input_tokens, output_tokens = numeric(input_tokens), numeric(output_tokens)
+        input_tokens = numeric_count(usage.get("input_tokens", usage.get("prompt_tokens")))
+        output_tokens = numeric_count(usage.get("output_tokens", usage.get("completion_tokens")))
         usage_status = "VERIFIED" if input_tokens is not None and output_tokens is not None else "UNVERIFIABLE"
-        usage_line = f"Usage evidence: {usage_status}; input tokens: {input_tokens if input_tokens is not None else 'UNKNOWN'}; output tokens: {output_tokens if output_tokens is not None else 'UNKNOWN'}; billed cost: NOT_RETURNED_BY_THIS_RESPONSE"
-        if provider == "xai" and isinstance(usage.get("cost_in_usd_ticks"), int):
-            usage_line += f"; xAI cost_in_usd_ticks: {usage['cost_in_usd_ticks']} (raw provider unit; no currency conversion applied)"
+        usage_line = (f"Usage evidence: {usage_status}; input tokens: {input_tokens if input_tokens is not None else 'UNKNOWN'}; "
+            f"output tokens: {output_tokens if output_tokens is not None else 'UNKNOWN'}; billed cost: NOT_RETURNED_BY_THIS_RESPONSE")
+        ticks = usage.get("cost_in_usd_ticks")
+        if provider == "xai" and isinstance(ticks, int) and not isinstance(ticks, bool):
+            usage_line += f"; xAI cost_in_usd_ticks: {ticks} (raw provider unit; no currency conversion applied)"
+        request_id = response_headers.get("x-request-id") or response_headers.get("request-id")
+        if request_id:
+            usage_line += f"; provider_request_id: {request_id[:200]}"
         return finish("PASS", usage_line + "\n\n### Findings\n\n" + findings, 0)
     except ReviewError as exc:
         return finish("FAIL", str(exc), 1)
