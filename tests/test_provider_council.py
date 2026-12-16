@@ -17,6 +17,7 @@ def load(name: str, path: Path):
 
 review = load("provider_review", ROOT / "scripts/reviewers/provider_review.py")
 prepare = load("prepare_diff", ROOT / "scripts/reviewers/prepare_diff.py")
+duck = load("duck_research", ROOT / "scripts/reviewers/duck_research.py")
 
 class ProviderResponseParsingTests(unittest.TestCase):
     def test_openai_responses_text_and_usage(self):
@@ -57,6 +58,34 @@ class ProviderResponseParsingTests(unittest.TestCase):
                 self.assertEqual(review.main(), 78)
             self.assertIn("status=BLOCKED", output.read_text())
             self.assertIn("Fork PR provider calls are disabled", summary.read_text())
+
+class DuckResearchTests(unittest.TestCase):
+    def test_queries_use_dependency_identifiers_not_source_hunks(self):
+        diff = """diff --git a/requirements.txt b/requirements.txt
++++ b/requirements.txt
++requests==2.32.0
++cryptography>=44.0
+diff --git a/src/auth.py b/src/auth.py
++++ b/src/auth.py
++subprocess.run(command, shell=True)
+"""
+        queries = duck.queries_from_diff(diff)
+        self.assertTrue(any("requests" in q for q in queries))
+        self.assertTrue(any("cryptography" in q for q in queries))
+        self.assertTrue(any("command injection" in q for q in queries))
+        self.assertFalse(any("subprocess.run" in q for q in queries))
+
+    def test_duck_redirect_unwrap_and_reject_internal_url(self):
+        wrapped = "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fadvisory"
+        self.assertEqual(duck.unwrap_url(wrapped), "https://example.com/advisory")
+        self.assertEqual(duck.unwrap_url("https://duckduckgo.com/about"), "")
+
+    def test_html_result_parser_extracts_title_and_link(self):
+        html = '<a class="result__a" href="https://example.com/security">Advisory</a><div class="result__snippet">Patch release details</div>'
+        parser = duck.ResultParser()
+        parser.feed(html)
+        self.assertEqual(parser.results[0]["title"], "Advisory")
+        self.assertEqual(parser.results[0]["url"], "https://example.com/security")
 
 class DiffSafetyTests(unittest.TestCase):
     def test_private_key_is_detected(self):
