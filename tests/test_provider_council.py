@@ -86,6 +86,7 @@ diff --git a/src/auth.py b/src/auth.py
         parser.feed(html)
         self.assertEqual(parser.results[0]["title"], "Advisory")
         self.assertEqual(parser.results[0]["url"], "https://example.com/security")
+        self.assertIn("Patch release details", parser.results[0].get("snippet", ""))
 
 class DiffSafetyTests(unittest.TestCase):
     def test_private_key_is_detected(self):
