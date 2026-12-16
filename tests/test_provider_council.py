@@ -113,7 +113,7 @@ diff --git a/src/auth.py b/src/auth.py
 
 class DiffSafetyTests(unittest.TestCase):
     def test_private_key_is_detected(self):
-        sample = b"-----BEGIN OPENSSH " + b"PRIVATE KEY-----\nredacted\n"
+        sample = b"-----BEGIN OPENSSH PRIVATE KEY-----\nredacted\n"
         self.assertTrue(any(p.search(sample) for p in prepare.SECRET_PATTERNS))
     def test_github_token_is_detected(self):
         sample = b"ghp_" + b"A" * 36
