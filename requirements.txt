@@ -1,0 +1,10 @@
+# Phase C playground cryptography dependencies.
+# ML-KEM (FIPS 203), ML-DSA (FIPS 204), and SLH-DSA (FIPS 205)
+# are provided by pqcrypto and liboqs-python; they are not separate
+# PyPI distributions under those algorithm names.
+cryptography>=44.0
+python-jose[cryptography]>=3.4
+argon2-cffi>=23.1
+blake3>=1.0
+pqcrypto>=0.4
+liboqs-python>=0.16
