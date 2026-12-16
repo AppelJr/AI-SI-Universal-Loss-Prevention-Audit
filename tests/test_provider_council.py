@@ -39,6 +39,15 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(request.headers["anthropic-version"], "2023-06-01")
         self.assertEqual(request.body["messages"], [{"role": "user", "content": "review"}])
 
+    def test_openai_key_normalization_accepts_raw_and_bearer_values(self):
+        self.assertEqual(review.normalize_api_key("sk-proj-example"), "sk-proj-example")
+        self.assertEqual(review.normalize_api_key("  Bearer sk-proj-example  "), "sk-proj-example")
+        self.assertEqual(review.normalize_api_key('"sk-proj-example"'), "sk-proj-example")
+
+    def test_openai_key_normalization_rejects_internal_whitespace(self):
+        with self.assertRaisesRegex(review.ReviewError, "internal whitespace"):
+            review.normalize_api_key("sk-proj-example invalid")
+
     def test_unknown_provider_rejected(self):
         with self.assertRaises(review.ReviewError):
             review.build_provider_request("duck", "model", "key", "prompt")
