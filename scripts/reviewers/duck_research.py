@@ -25,7 +25,8 @@ class ResultParser(HTMLParser):
         if tag == "a" and "result__a" in classes:
             self.current = {"url": attrs.get("href", ""), "title": ""}
             self.capture = "title"
-        elif self.current is not None and tag in ("a", "div") and "result__snippet" in classes:
+        elif tag == "div" and "result__snippet" in classes and self.results:
+            self.current = self.results[-1]
             self.capture = "snippet"
     def handle_data(self, data):
         if self.current is not None and self.capture:
@@ -39,6 +40,7 @@ class ResultParser(HTMLParser):
                 self.current = None
         elif self.current is not None and tag == "div" and self.capture == "snippet":
             self.capture = None
+            self.current = None
 
 def unwrap_url(url: str) -> str:
     parsed = urllib.parse.urlparse(url)
