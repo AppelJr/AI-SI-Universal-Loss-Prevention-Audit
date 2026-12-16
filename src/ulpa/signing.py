@@ -18,7 +18,8 @@ from typing import Any, Mapping
 
 ALGORITHM = "ML-DSA-87"
 SIGNATURE_SCHEMA = "ulpa.packet-signature/1.0"
-DOMAIN = b"ULPA-PACKET-SIGNATURE/1.0\x00"
+# FIPS 204 context-string domain separation; passed to liboqs directly.
+CONTEXT = b"ULPA-PACKET-SIGNATURE/1.0"
 
 
 class LibOQSError(RuntimeError):
@@ -78,7 +79,6 @@ def sign_packet(
         raise ValueError("packet must not contain an existing signature field")
     oqs = _oqs_module()
     secret_key = load_private_key(private_key_path)
-    message = DOMAIN + canonical_json(packet)
     try:
         with oqs.Signature(ALGORITHM, secret_key=secret_key) as signer:
             signature = signer.sign_with_ctx_str(canonical_json(packet), CONTEXT)
@@ -113,7 +113,9 @@ def verify_packet(
             return False
         oqs = _oqs_module()
         with oqs.Signature(ALGORITHM) as verifier:
-            return verifier.verify_with_ctx_str(canonical_json(packet), signature, CONTEXT, public_key) is True
+            return verifier.verify_with_ctx_str(
+                canonical_json(packet), signature, CONTEXT, public_key
+            ) is True
     except (KeyError, ValueError, TypeError, LibOQSError):
         return False
     except Exception:
