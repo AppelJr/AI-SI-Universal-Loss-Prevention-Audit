@@ -1,0 +1,63 @@
+# Four-lane PR review and web-research council
+
+## Scope and authority
+
+This workflow performs independent, read-only reviews of a pull-request diff. It does not post PR comments or reviews, approve, request changes, merge, push, deploy, or alter repository state. Findings and per-call usage metadata are written to the corresponding GitHub Actions job summary only. The four lanes are OpenAI review, Anthropic review, xAI/Grok review, and DuckDuckGo web research. The three inference lanes share a normalized internal request/result contract while retaining provider-specific wire adapters: OpenAI Responses, Anthropic Messages, and xAI Responses. OpenAPI specifications describe provider HTTP contracts; they do not imply identical request/response schemas. Duck is an external research lane, not an LLM reviewer: it searches public DuckDuckGo HTML results for dependency advisories and security-control documentation. It does not use Duck.ai chat or an undocumented/private endpoint.
+
+The workflow uses `pull_request_target` so the workflow and helper scripts execute from the trusted default branch, not from the PR head. GitHub will not execute this newly added workflow on its own pull request until the workflow is present on the default branch; therefore PR #17 itself has no provider-council run unless the owner merges it. No merge is performed by this change. It never checks out or executes PR code; it fetches the PR head only as Git objects and reads the diff. It grants only contents: read and pull-requests: read. LLM provider credentials are scoped to the individual provider invocation step and conditionally withheld from fork PRs. The Duck research lane uses no API secret. Fork PRs are explicitly blocked before any LLM provider request. The Duck lane may run on fork diffs because it has no secret and sends only sanitized dependency identifiers and security-control categories, never source hunks or file contents.
+
+## Diff safety
+
+Each lane bootstraps the trusted default-branch commit using SHA-256 Git, fetches the PR base commit if it is not already present, fetches the PR head ref as Git objects, and computes the actual base-to-head diff. No PR-head file or script is executed. The diff is rejected before any provider call if it is empty, contains binary changes, exceeds 180,000 bytes, or matches the credential/private-key denylist. No full repository archive or conversation history is sent. The diff is submitted only to the three LLM providers. The Duck lane derives limited search terms from changed dependency names and security-control indicators; it does not transmit source-code hunks or full file contents to DuckDuckGo.
+
+## Required GitHub configuration
+
+Repository Actions secrets:
+
+| Secret | Lane | Purpose |
+|---|---|---|
+| OPENAI_PROJ_KEY | OpenAI | Project API key for one review request |
+| ANTHROPIC_API_KEY | Anthropic | Anthropic API key for one review request |
+| XAI_API_KEY | xAI | xAI API key for one review request |
+
+Repository Actions variables:
+
+| Variable | Purpose |
+|---|---|
+| OPENAI_REVIEW_MODEL | Exact API model ID approved for code review |
+| ANTHROPIC_REVIEW_MODEL | Exact API model ID approved for code review |
+| XAI_REVIEW_MODEL | Exact API model ID approved for code review |
+
+OpenAI and xAI use their documented Responses endpoints. Anthropic uses its native Messages endpoint; its OpenAI-SDK compatibility mode is documented as a testing/comparison layer and is not selected for this production-oriented adapter. Model IDs are deliberately not guessed or silently aliased. An unset model variable blocks that lane. A configured secret name does not prove that the secret value is valid, that a request succeeded, or that billing is reconciled.
+
+The Copilot cloud-agent secret store is separate from Actions repository secrets. A secret shown in both surfaces is not proof that the values or permissions are identical.
+
+## Duck web-research lane
+
+The Duck lane uses DuckDuckGo's documented non-JavaScript HTML search experience (`https://html.duckduckgo.com/html/`) rather than an undocumented Duck.ai chat endpoint. DuckDuckGo documents HTML and Lite as non-JavaScript search versions. Searches are limited to five queries, with at most five result links per query. The lane reports actual request and result counts. It records no LLM token usage and no billed cost because those values are not returned by this search workflow. A successful search means only that the web-research step completed; it is not a code-review pass, vulnerability confirmation, or security clearance. Search results must be independently inspected.
+
+The search terms are derived from changed dependency identifiers and coarse security-control indicators. Source-code hunks, secrets, prompts, and full repository contents are not sent to DuckDuckGo.
+
+## Usage and billing evidence boundary
+
+The review script records input/output token counts returned by the individual provider response when present. Missing fields remain UNKNOWN. It does not estimate token counts from text length.
+
+- OpenAI Responses returns per-request token usage. The project key used for inference is not an organization Admin API key and does not establish historical organization-wide spend.
+- Anthropic Messages returns per-request token usage. Organization-level usage/cost reporting requires an eligible Admin/Analytics credential and the usage/cost reporting API.
+- xAI Responses may return cost_in_usd_ticks; the workflow records the raw integer only and does not convert it to USD without an authoritative unit definition and reconciliation rule.
+- No list-price estimate is reported as billed expenditure.
+- No review-lane token count is promoted to a billed-cost figure.
+
+For organization-wide reconciliation, use a separately provisioned read-only OpenAI Admin API key with Usage API read access (OPENAI_ADMIN_KEY) and an eligible Anthropic analytics/admin credential (ANTHROPIC_ADMIN_KEY). Those credentials are not interchangeable with inference project keys and must never be printed, pasted into chat, or committed. xAI historical totals require the team's authoritative console/billing export unless a documented reporting API is separately verified. Duck web search returns no per-request token or billed-cost accounting in this lane; both remain NOT_APPLICABLE / NOT_RETURNED, not zero.
+
+## Result semantics
+
+- PASS (LLM lanes): provider request completed and a non-empty review was returned.
+- PASS (Duck lane): DuckDuckGo search completed and its source list was recorded; this is research completion, not an AI code-review conclusion.
+- FAIL: malformed response, provider error, transport error, or missing review text.
+- BLOCKED: secret/model configuration missing, unsafe diff, or fork-policy restriction.
+- NOT_RUN: workflow/job did not execute or did not produce a lane status.
+
+The aggregate job fails unless all four lane statuses are PASS. Duck's PASS means web research completed, not that Duck.ai reviewed the code. The three model reviewers remain independent of Duck's research findings.
+
+This workflow is a code-review council, not the ULPA production provider-verification adapter. It does not verify historical invocations, provider billing exports, discarded tokens, retry waste, or production savings. Those remain governed by the ULPA evidence contracts and independent reconciliation gates.
