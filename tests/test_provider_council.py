@@ -149,6 +149,8 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", content)
         self.assertIn("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}", content)
         self.assertIn("PR_NUMBER: ${{ github.event.pull_request.number }}", content)
+        self.assertIn("OPENAI_RUNNER_LABELS", content)
+        self.assertIn("head.repo.full_name == github.repository", content)
 
 if __name__ == "__main__":
     unittest.main()
