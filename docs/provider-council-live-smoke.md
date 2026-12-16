@@ -5,7 +5,7 @@ The `.github/workflows/openai-live-smoke.yml` workflow performs a read-only revi
 ## Required repository configuration
 
 - Actions secret: `OPENAI_PROJ_KEY`
-- Actions variable: `OPENAI_REVIEW_MODEL`
+- Optional Actions variable: `OPENAI_REVIEW_MODEL` (defaults to `gpt-6.3-astra` when unset).
 
 The secret is passed only as `REVIEW_API_KEY` to the provider adapter. It is not printed, persisted, or placed in command-line arguments. The adapter sends `store: false` with the Responses API request.
 
