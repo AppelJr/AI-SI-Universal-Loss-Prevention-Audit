@@ -95,7 +95,8 @@ def main() -> int:
         output_tokens = usage.get("output_tokens", usage.get("completion_tokens"))
         numeric = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
         input_tokens, output_tokens = numeric(input_tokens), numeric(output_tokens)
-        usage_line = f"Input tokens: {input_tokens if input_tokens is not None else 'UNKNOWN'}; output tokens: {output_tokens if output_tokens is not None else 'UNKNOWN'}; billed cost: NOT_RETURNED_BY_THIS_RESPONSE"
+        usage_status = "VERIFIED" if input_tokens is not None and output_tokens is not None else "UNVERIFIABLE"
+        usage_line = f"Usage evidence: {usage_status}; input tokens: {input_tokens if input_tokens is not None else 'UNKNOWN'}; output tokens: {output_tokens if output_tokens is not None else 'UNKNOWN'}; billed cost: NOT_RETURNED_BY_THIS_RESPONSE"
         if provider == "xai" and isinstance(usage.get("cost_in_usd_ticks"), int):
             usage_line += f"; xAI cost_in_usd_ticks: {usage['cost_in_usd_ticks']} (raw provider unit; no currency conversion applied)"
         return finish("PASS", usage_line + "\n\n### Findings\n\n" + findings, 0)
