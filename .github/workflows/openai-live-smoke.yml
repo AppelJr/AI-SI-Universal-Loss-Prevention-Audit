@@ -25,7 +25,7 @@ concurrency:
 jobs:
   openai-review:
     name: OpenAI Responses API live review
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.OPENAI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     steps:
       - name: Fetch exact trusted workflow commit
