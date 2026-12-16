@@ -25,7 +25,7 @@ class ResultParser(HTMLParser):
         if tag == "a" and "result__a" in classes:
             self.current = {"url": attrs.get("href", ""), "title": ""}
             self.capture = "title"
-        elif tag == "div" and "result__snippet" in classes and self.results:
+        elif tag in ("a", "div") and "result__snippet" in classes and self.results:
             self.current = self.results[-1]
             self.capture = "snippet"
     def handle_data(self, data):
