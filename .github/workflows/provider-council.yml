@@ -150,12 +150,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
-      status: ${ steps.research.outputs.status || (steps.research.outcome == 'failure' && 'FAIL') || steps.diff.outputs.status || 'NOT_RUN' }
+      status: ${{ steps.research.outputs.status || (steps.research.outcome == 'failure' && 'FAIL') || steps.diff.outputs.status || 'NOT_RUN' }}
     steps:
       - name: Fetch trusted base commit with SHA-256 Git
         env:
-          GH_TOKEN: ${ secrets.GITHUB_TOKEN }
-          BOOTSTRAP_SHA: ${ github.sha }
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BOOTSTRAP_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -174,8 +174,8 @@ jobs:
         id: diff
         continue-on-error: true
         env:
-          PR_BASE_SHA: ${ github.event.pull_request.base.sha }
-          PR_NUMBER: ${ github.event.pull_request.number }
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${ secrets.GITHUB_TOKEN }
         run: python scripts/reviewers/prepare_diff.py
       - name: Research changed dependencies and security controls with DuckDuckGo
