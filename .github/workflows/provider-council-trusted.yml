@@ -1,0 +1,220 @@
+name: ULPA — Four-provider review council (trusted runner)
+
+on:
+  workflow_run:
+    workflows: ["ULPA — PR review signal"]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ulpa-provider-council-${{ github.event.workflow_run.pull_requests[0].number }}
+  cancel-in-progress: true
+
+jobs:
+  openai:
+    name: OpenAI review
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.OPENAI_RUNNER_LABELS || '["ubuntu-latest"]') }}
+    timeout-minutes: 8
+    outputs:
+      status: ${{ steps.review.outputs.status || (steps.review.outcome == 'failure' && 'FAIL') || (steps.review.outcome == 'success' && 'NOT_RUN') || steps.diff.outputs.status || 'NOT_RUN' }}
+    steps:
+      - name: Fetch trusted base commit with SHA-256 Git
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BOOTSTRAP_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$BOOTSTRAP_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$BOOTSTRAP_SHA"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$BOOTSTRAP_SHA"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Prepare bounded text-only PR diff
+        id: diff
+        continue-on-error: true
+        env:
+          PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/reviewers/prepare_diff.py
+      - name: Review with OpenAI
+        id: review
+        if: steps.diff.outcome == 'success'
+        continue-on-error: true
+        env:
+          REVIEW_PROVIDER: openai
+          PR_IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
+          REVIEW_MODEL: ${{ vars.OPENAI_REVIEW_MODEL || 'gpt-6.3-astra' }}
+          REVIEW_API_KEY: ${{ github.event.workflow_run.head_repository.full_name == github.repository && secrets.OPENAI_PROJ_KEY || '' }}
+        run: python scripts/reviewers/provider_review.py
+
+  anthropic:
+    name: Anthropic review
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      status: ${{ steps.review.outputs.status || (steps.review.outcome == 'failure' && 'FAIL') || (steps.review.outcome == 'success' && 'NOT_RUN') || steps.diff.outputs.status || 'NOT_RUN' }}
+    steps:
+      - name: Fetch trusted base commit with SHA-256 Git
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BOOTSTRAP_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$BOOTSTRAP_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$BOOTSTRAP_SHA"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$BOOTSTRAP_SHA"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Prepare bounded text-only PR diff
+        id: diff
+        continue-on-error: true
+        env:
+          PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/reviewers/prepare_diff.py
+      - name: Review with Anthropic
+        id: review
+        if: steps.diff.outcome == 'success'
+        continue-on-error: true
+        env:
+          REVIEW_PROVIDER: anthropic
+          PR_IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
+          REVIEW_MODEL: ${{ vars.ANTHROPIC_REVIEW_MODEL }}
+          REVIEW_API_KEY: ${{ github.event.workflow_run.head_repository.full_name == github.repository && secrets.ANTHROPIC_API_KEY || '' }}
+        run: python scripts/reviewers/provider_review.py
+
+  xai:
+    name: xAI / Grok review
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      status: ${{ steps.review.outputs.status || (steps.review.outcome == 'failure' && 'FAIL') || (steps.review.outcome == 'success' && 'NOT_RUN') || steps.diff.outputs.status || 'NOT_RUN' }}
+    steps:
+      - name: Fetch trusted base commit with SHA-256 Git
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BOOTSTRAP_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$BOOTSTRAP_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$BOOTSTRAP_SHA"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$BOOTSTRAP_SHA"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Prepare bounded text-only PR diff
+        id: diff
+        continue-on-error: true
+        env:
+          PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/reviewers/prepare_diff.py
+      - name: Review with xAI
+        id: review
+        if: steps.diff.outcome == 'success'
+        continue-on-error: true
+        env:
+          REVIEW_PROVIDER: xai
+          PR_IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
+          REVIEW_MODEL: ${{ vars.XAI_REVIEW_MODEL }}
+          REVIEW_API_KEY: ${{ github.event.workflow_run.head_repository.full_name == github.repository && secrets.XAI_API_KEY || '' }}
+        run: python scripts/reviewers/provider_review.py
+
+  duck:
+    name: DuckDuckGo web research
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      status: ${{ steps.research.outputs.status || (steps.research.outcome == 'failure' && 'FAIL') || steps.diff.outputs.status || 'NOT_RUN' }}
+    steps:
+      - name: Fetch trusted base commit with SHA-256 Git
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BOOTSTRAP_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "$BOOTSTRAP_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/$GITHUB_REPOSITORY"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$BOOTSTRAP_SHA"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$BOOTSTRAP_SHA"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Prepare bounded text-only PR diff
+        id: diff
+        continue-on-error: true
+        env:
+          PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/reviewers/prepare_diff.py
+      - name: Research changed dependencies and security controls with DuckDuckGo
+        id: research
+        if: steps.diff.outcome == 'success'
+        continue-on-error: true
+        run: python scripts/reviewers/duck_research.py
+
+  council-result:
+    name: Council result
+    if: always() && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha
+    needs: [openai, anthropic, xai, duck]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce explicit lane outcomes
+        env:
+          OPENAI_STATUS: ${{ needs.openai.outputs.status }}
+          ANTHROPIC_STATUS: ${{ needs.anthropic.outputs.status }}
+          XAI_STATUS: ${{ needs.xai.outputs.status }}
+          DUCK_STATUS: ${{ needs.duck.outputs.status }}
+          OPENAI_JOB: ${{ needs.openai.result }}
+          ANTHROPIC_JOB: ${{ needs.anthropic.result }}
+          XAI_JOB: ${{ needs.xai.result }}
+          DUCK_JOB: ${{ needs.duck.result }}
+        run: |
+          set -eu
+          printf 'OpenAI: %s (job %s)\nAnthropic: %s (job %s)\nxAI: %s (job %s)\nDuck: %s (job %s)\n' \
+            "${OPENAI_STATUS:-NOT_RUN}" "$OPENAI_JOB" \
+            "${ANTHROPIC_STATUS:-NOT_RUN}" "$ANTHROPIC_JOB" \
+            "${XAI_STATUS:-NOT_RUN}" "$XAI_JOB" \
+            "${DUCK_STATUS:-NOT_RUN}" "$DUCK_JOB" | tee -a "$GITHUB_STEP_SUMMARY"
+          for status in "$OPENAI_STATUS" "$ANTHROPIC_STATUS" "$XAI_STATUS" "$DUCK_STATUS"; do
+            if [ "$status" != PASS ]; then
+              echo 'Council incomplete: one or more lanes are BLOCKED, FAIL, or NOT_RUN.'
+              exit 1
+            fi
+          done

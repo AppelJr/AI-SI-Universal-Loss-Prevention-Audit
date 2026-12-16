@@ -141,16 +141,26 @@ class DiffSafetyTests(unittest.TestCase):
         self.assertTrue(any(p.search(sample) for p in prepare.SECRET_PATTERNS))
 
 class WorkflowWiringTests(unittest.TestCase):
-    def test_all_github_expressions_are_well_formed(self):
-        content = (ROOT / ".github/workflows/provider-council.yml").read_text(encoding="utf-8")
+    def test_unprivileged_signal_contains_no_privileged_work(self):
+        signal = (ROOT / ".github/workflows/provider-council.yml").read_text(encoding="utf-8")
+        self.assertEqual(signal.count("${{"), signal.count("}}"))
+        self.assertNotIn("pull_request_target", signal)
+        self.assertNotIn("secrets.", signal)
+        self.assertNotIn("provider_review.py", signal)
+        self.assertIn("pull_request:", signal)
+        self.assertIn("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}", signal)
+
+    def test_trusted_council_uses_workflow_run_context(self):
+        content = (ROOT / ".github/workflows/provider-council-trusted.yml").read_text(encoding="utf-8")
         self.assertEqual(content.count("${{"), content.count("}}"))
-        self.assertNotIn("${ ", content)
+        self.assertNotIn("pull_request_target", content)
+        self.assertIn("workflow_run:", content)
         self.assertIn("status: ${{ steps.research.outputs.status", content)
         self.assertIn("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", content)
-        self.assertIn("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}", content)
-        self.assertIn("PR_NUMBER: ${{ github.event.pull_request.number }}", content)
+        self.assertIn("PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha }}", content)
+        self.assertIn("PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}", content)
         self.assertIn("OPENAI_RUNNER_LABELS", content)
-        self.assertIn("head.repo.full_name == github.repository", content)
+        self.assertIn("head_repository.full_name == github.repository", content)
 
 if __name__ == "__main__":
     unittest.main()
