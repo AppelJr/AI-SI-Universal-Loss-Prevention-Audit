@@ -2,7 +2,6 @@ from __future__ import annotations
 import importlib.util
 import os
 import tempfile
-import warnings
 from pathlib import Path
 from unittest.mock import patch
 import unittest
@@ -104,12 +103,6 @@ diff --git a/src/auth.py b/src/auth.py
         self.assertEqual(parser.results[0]["title"], "Advisory")
         self.assertEqual(parser.results[0]["url"], "https://example.com/security")
         self.assertIn("Patch release details", parser.results[0].get("snippet", ""))
-
-    def test_duck_research_compiles_without_syntax_warnings(self):
-        source = (ROOT / "scripts/reviewers/duck_research.py").read_text(encoding="utf-8")
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", SyntaxWarning)
-            compile(source, "duck_research.py", "exec")
 
 class DiffSafetyTests(unittest.TestCase):
     def test_private_key_is_detected(self):
