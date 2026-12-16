@@ -5,7 +5,6 @@ import json
 import os
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,11 +21,11 @@ MAX_RESPONSE_BYTES = 2_000_000
 class ReviewError(Exception):
     pass
 
-@dataclass(frozen=True)
 class ProviderRequest:
-    url: str
-    headers: dict[str, str]
-    body: dict[str, Any]
+    def __init__(self, url: str, headers: dict[str, str], body: dict[str, Any]):
+        self.url = url
+        self.headers = headers
+        self.body = body
 
 def build_provider_request(provider: str, model: str, key: str, prompt: str) -> ProviderRequest:
     """Map the normalized council request to the provider's documented HTTP contract."""
