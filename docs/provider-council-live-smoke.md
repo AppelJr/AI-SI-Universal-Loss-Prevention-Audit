@@ -25,3 +25,13 @@ A successful workflow run proves that the configured project credential authenti
 OpenAI API IP allowlisting is independent of key validity. A request from an unlisted address returns HTTP 401 with `ip_not_authorized`, even when the API key itself is valid. The adapter records this as `BLOCKED`, not an invalid-key failure.
 
 Standard GitHub-hosted runners use dynamically assigned shared IP addresses. Do not add the broad published GitHub Actions address ranges to a sensitive project allowlist as a routine workaround. Prefer a self-hosted runner with a stable egress address already authorized by the OpenAI project, or a GitHub larger runner with a dedicated static IP range where the account plan supports it. The OpenAI API allowlist supports up to 50 IP addresses or CIDR ranges; allowlist updates may take up to 15 minutes to propagate.
+
+## Fixed-egress runner configuration
+
+The optional repository variable `OPENAI_RUNNER_LABELS` selects the OpenAI job runner as a JSON string array. It defaults to `["ubuntu-latest"]`. For a controlled self-hosted runner with a stable, OpenAI-allowlisted egress IP, register labels such as `self-hosted`, `linux`, `x64`, and `openai-egress`, then set:
+
+```json
+["self-hosted", "linux", "x64", "openai-egress"]
+```
+
+The four-provider pull-request workflow skips the OpenAI job for fork PRs before runner allocation. The manual smoke workflow does not run on pull-request events. Do not attach an unrestricted self-hosted runner to arbitrary fork-PR workflows.
