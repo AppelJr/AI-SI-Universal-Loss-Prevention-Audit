@@ -49,7 +49,7 @@ def unwrap_url(url: str) -> str:
         if target:
             url = target
     parsed = urllib.parse.urlparse(url)
-    if not parsed.scheme in ("http", "https") or not parsed.hostname:
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return ""
     if parsed.hostname == "duckduckgo.com" or parsed.hostname.endswith(".duckduckgo.com"):
         return ""
@@ -148,7 +148,7 @@ def main() -> int:
         "tokens: NOT_APPLICABLE (search lane, not an LLM); billed cost: NOT_RETURNED."
     ]
     for query, results in all_results:
-        lines.extend(["", f"### Query: \`{query}\`"])
+        lines.extend(["", f"### Query: `{query}`"])
         if not results:
             lines.append("- No results returned.")
         for item in results:
