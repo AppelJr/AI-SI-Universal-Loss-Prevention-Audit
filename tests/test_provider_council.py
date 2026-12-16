@@ -1,5 +1,6 @@
 from __future__ import annotations
 import importlib.util
+import io
 import os
 import tempfile
 from pathlib import Path
@@ -47,6 +48,21 @@ class ProviderAdapterTests(unittest.TestCase):
     def test_openai_key_normalization_rejects_internal_whitespace(self):
         with self.assertRaisesRegex(review.ReviewError, "internal whitespace"):
             review.normalize_api_key("sk-proj-example invalid")
+
+    def test_ip_allowlist_denial_is_blocked_and_sanitized(self):
+        body = b'{"error":{"type":"invalid_request_error","code":"ip_not_authorized","message":"IP is not authorized"}}'
+        error = review.urllib.error.HTTPError(
+            "https://api.openai.com/v1/responses", 401, "Unauthorized",
+            {"x-request-id": "req_test_safe"}, io.BytesIO(body)
+        )
+        request = review.build_provider_request("openai", "model-test", "secret", "review")
+        with patch.object(review.urllib.request, "urlopen", side_effect=error):
+            with self.assertRaises(review.ProviderBlockedError) as caught:
+                review.request_json(request)
+        self.assertIn("error_code=ip_not_authorized", str(caught.exception))
+        self.assertIn("request_id=req_test_safe", str(caught.exception))
+        self.assertNotIn("IP is not authorized", str(caught.exception))
+        self.assertNotIn("secret", str(caught.exception))
 
     def test_unknown_provider_rejected(self):
         with self.assertRaises(review.ReviewError):
