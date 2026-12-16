@@ -49,7 +49,11 @@ def unwrap_url(url: str) -> str:
         if target:
             url = target
     parsed = urllib.parse.urlparse(url)
-    return url if parsed.scheme in ("http", "https") and parsed.hostname else ""
+    if not parsed.scheme in ("http", "https") or not parsed.hostname:
+        return ""
+    if parsed.hostname == "duckduckgo.com" or parsed.hostname.endswith(".duckduckgo.com"):
+        return ""
+    return url
 
 def queries_from_diff(diff: str) -> list[str]:
     paths = [line[6:].strip() for line in diff.splitlines() if line.startswith("+++ b/")]
