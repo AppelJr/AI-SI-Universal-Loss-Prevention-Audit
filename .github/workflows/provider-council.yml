@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
-      status: ${{ steps.review.outputs.status || steps.diff.outputs.status || 'NOT_RUN' }}
+      status: ${{ steps.review.outputs.status || (steps.review.outcome == 'failure' && 'FAIL') || (steps.review.outcome == 'success' && 'NOT_RUN') || steps.diff.outputs.status || 'NOT_RUN' }}
     steps:
       - name: Fetch trusted base commit with SHA-256 Git
         env:
@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
-      status: ${{ steps.review.outputs.status || steps.diff.outputs.status || 'NOT_RUN' }}
+      status: ${{ steps.review.outputs.status || (steps.review.outcome == 'failure' && 'FAIL') || (steps.review.outcome == 'success' && 'NOT_RUN') || steps.diff.outputs.status || 'NOT_RUN' }}
     steps:
       - name: Fetch trusted base commit with SHA-256 Git
         env:
@@ -106,7 +106,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
-      status: ${{ steps.review.outputs.status || steps.diff.outputs.status || 'NOT_RUN' }}
+      status: ${{ steps.review.outputs.status || (steps.review.outcome == 'failure' && 'FAIL') || (steps.review.outcome == 'success' && 'NOT_RUN') || steps.diff.outputs.status || 'NOT_RUN' }}
     steps:
       - name: Fetch trusted base commit with SHA-256 Git
         env:
