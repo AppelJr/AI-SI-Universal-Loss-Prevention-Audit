@@ -103,15 +103,15 @@ A hash chain detects modification relative to the retained chain. It does not au
 ## Governance
 Work is isolated on feature branches. No merge to `main` or deployment is performed without explicit acceptance after gate review.
 
-
 ## Runtime invocation hook
 
 `src/ulpa/runtime.py` provides `ProviderInvocationRecorder` for synchronous and asynchronous serving adapters. It assigns one unique invocation reference per actual provider call, requires an opaque question reference, records success/failure metadata to the append-only ledger, and fails closed if the audit append fails. A VERIFIED event is downgraded to UNVERIFIABLE/QUARANTINE unless an independent evidence verifier returns true.
 
 The hook is a runtime integration boundary; it is not a claim that a live provider-serving router is connected. See [INTEGRATION-REVIEW.md](INTEGRATION-REVIEW.md) for the source-repository mapping, excluded workflows, and production blockers.
 
+## Device SCAR Evidence Update — 2026-12-15 (device-side observation only)
 
-## Device SCAR Evidence Update — 2026-12-15
+> **NON-ADVANCEMENT BANNER:** This section records device-side evidence. It does **not** advance, satisfy, or modify any production gate (A–E), blocker (B1, B2), or certification status in this repository. Gate status above remains authoritative. A README section that appears to close an open gate is itself an unverified claim — the failure mode this repository exists to detect.
 
 A December 2026 iSH recovery session recorded a device-side Ed25519 evidence chain. Captured terminal evidence includes successful OpenSSH verification of the `scar-event.json` signature for signer `Derek` under namespace `scar`, plus a tamper test that rejected a modified event. The event and attribution receipt signatures were reported verified in the recovery session. The owner reports that final-seal signature verification was also executed earlier in shell history; the supplied final-seal excerpt captures the SHA3-512 digests and final status output, but not the verifier's `Good "scar" signature` line itself.
 
