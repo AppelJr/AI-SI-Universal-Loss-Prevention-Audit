@@ -22,6 +22,10 @@ class ReviewError(Exception):
     pass
 
 
+class ProviderBlockedError(ReviewError):
+    pass
+
+
 def normalize_api_key(value: str) -> str:
     """Accept a raw key or common secret-store formatting without logging it."""
     key = value.strip()
@@ -94,7 +98,10 @@ def request_json(request: ProviderRequest) -> tuple[dict[str, Any], dict[str, st
                 raise ReviewError(f"provider returned HTTP {response.status}")
             response_headers = {k.lower(): v for k, v in response.headers.items()}
     except urllib.error.HTTPError as exc:
-        raise ReviewError(_safe_http_error(exc)) from None
+        detail = _safe_http_error(exc)
+        if "error_code=ip_not_authorized" in detail:
+            raise ProviderBlockedError(detail) from None
+        raise ReviewError(detail) from None
     except (urllib.error.URLError, TimeoutError) as exc:
         raise ReviewError(f"provider transport failure: {type(exc).__name__}") from None
     try:
@@ -187,6 +194,8 @@ def main() -> int:
         if request_id:
             usage_line += f"; provider_request_id: {request_id[:200]}"
         return finish("PASS", usage_line + "\n\n### Findings\n\n" + findings, 0)
+    except ProviderBlockedError as exc:
+        return finish("BLOCKED", str(exc), 78)
     except ReviewError as exc:
         return finish("FAIL", str(exc), 1)
 
