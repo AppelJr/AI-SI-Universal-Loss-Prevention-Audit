@@ -51,7 +51,7 @@ jobs:
         env:
           REVIEW_PROVIDER: openai
           REVIEW_MODEL: ${{ vars.OPENAI_REVIEW_MODEL }}
-          REVIEW_API_KEY: ${{ secrets.OPENAI_PROJ_KEY }}
+          REVIEW_API_KEY: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.OPENAI_PROJ_KEY || '' }}
         run: python scripts/reviewers/provider_review.py
 
   anthropic:
@@ -92,7 +92,7 @@ jobs:
         env:
           REVIEW_PROVIDER: anthropic
           REVIEW_MODEL: ${{ vars.ANTHROPIC_REVIEW_MODEL }}
-          REVIEW_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          REVIEW_API_KEY: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.ANTHROPIC_API_KEY || '' }}
         run: python scripts/reviewers/provider_review.py
 
   xai:
@@ -133,7 +133,7 @@ jobs:
         env:
           REVIEW_PROVIDER: xai
           REVIEW_MODEL: ${{ vars.XAI_REVIEW_MODEL }}
-          REVIEW_API_KEY: ${{ secrets.XAI_API_KEY }}
+          REVIEW_API_KEY: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.XAI_API_KEY || '' }}
         run: python scripts/reviewers/provider_review.py
 
   duck:
