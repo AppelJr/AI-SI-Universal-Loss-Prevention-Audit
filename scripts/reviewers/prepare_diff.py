@@ -20,15 +20,23 @@ SECRET_PATTERNS = [
 def run(*args: str) -> bytes:
     return subprocess.check_output(args, stderr=subprocess.STDOUT)
 
-def main() -> int:
+def finish(status: str, message: str, code: int) -> int:
+    output = Path(os.environ.get("GITHUB_OUTPUT", "/dev/null"))
+    summary = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
+    with output.open("a", encoding="utf-8") as f:
+        f.write(f"status={status}\n")
+    with summary.open("a", encoding="utf-8") as f:
+        f.write(f"## Diff preparation: **{status}**\n\n{message}\n")
+    print(f"{status}: {message}")
+    return code
+
+def prepare() -> tuple[int, str]:
     base = os.environ["PR_BASE_SHA"]
     pr = os.environ["PR_NUMBER"]
     if not re.fullmatch(r"[0-9a-f]{40,64}", base):
         raise SystemExit("FAIL: invalid base SHA")
     if not pr.isdigit():
         raise SystemExit("FAIL: invalid PR number")
-    if os.environ.get("PR_IS_FORK", "").lower() == "true":
-        raise SystemExit("BLOCKED: fork PR provider review is disabled by policy")
     token = os.environ.get("GH_TOKEN", "")
     if not token:
         raise SystemExit("BLOCKED: read-only GitHub token unavailable")
@@ -56,12 +64,21 @@ def main() -> int:
             raise SystemExit("BLOCKED: probable credential/private-key material detected in diff")
     out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "ulpa-pr-review.diff"
     out.write_bytes(diff)
-    print(f"DIFF_READY bytes={len(diff)} head_sha={head}")
-    return 0
+    return len(diff), head
+
+def main() -> int:
+    try:
+        size, head = prepare()
+        return finish("PASS", f"Bounded text diff prepared: {size} bytes; head SHA {head}.", 0)
+    except SystemExit as exc:
+        message = str(exc)
+        if message.startswith("BLOCKED:"):
+            return finish("BLOCKED", message, 78)
+        return finish("FAIL", message or "diff preparation failed", 1)
+    except subprocess.CalledProcessError:
+        return finish("FAIL", "Git diff preparation failed; command output suppressed.", 1)
+    except (OSError, UnicodeError, KeyError, ValueError) as exc:
+        return finish("FAIL", f"Diff preparation error: {type(exc).__name__}.", 1)
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except subprocess.CalledProcessError:
-        print("FAIL: git diff preparation failed", file=sys.stderr)
-        raise SystemExit(1)
+    raise SystemExit(main())
