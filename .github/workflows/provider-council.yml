@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
-      status: ${{ steps.review.outputs.status }}
+      status: ${{ steps.review.outputs.status || steps.diff.outputs.status || 'NOT_RUN' }}
     steps:
       - name: Fetch trusted base commit with SHA-256 Git
         env:
@@ -39,17 +39,20 @@ jobs:
         with:
           python-version: "3.12"
       - name: Prepare bounded text-only PR diff
+        id: diff
+        continue-on-error: true
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python scripts/reviewers/prepare_diff.py
       - name: Review with OpenAI
         id: review
+        if: steps.diff.outcome == 'success'
         continue-on-error: true
         env:
           REVIEW_PROVIDER: openai
+          PR_IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           REVIEW_MODEL: ${{ vars.OPENAI_REVIEW_MODEL }}
           REVIEW_API_KEY: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.OPENAI_PROJ_KEY || '' }}
         run: python scripts/reviewers/provider_review.py
@@ -59,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
-      status: ${{ steps.review.outputs.status }}
+      status: ${{ steps.review.outputs.status || steps.diff.outputs.status || 'NOT_RUN' }}
     steps:
       - name: Fetch trusted base commit with SHA-256 Git
         env:
@@ -80,17 +83,20 @@ jobs:
         with:
           python-version: "3.12"
       - name: Prepare bounded text-only PR diff
+        id: diff
+        continue-on-error: true
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python scripts/reviewers/prepare_diff.py
       - name: Review with Anthropic
         id: review
+        if: steps.diff.outcome == 'success'
         continue-on-error: true
         env:
           REVIEW_PROVIDER: anthropic
+          PR_IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           REVIEW_MODEL: ${{ vars.ANTHROPIC_REVIEW_MODEL }}
           REVIEW_API_KEY: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.ANTHROPIC_API_KEY || '' }}
         run: python scripts/reviewers/provider_review.py
@@ -100,7 +106,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
-      status: ${{ steps.review.outputs.status }}
+      status: ${{ steps.review.outputs.status || steps.diff.outputs.status || 'NOT_RUN' }}
     steps:
       - name: Fetch trusted base commit with SHA-256 Git
         env:
@@ -121,17 +127,20 @@ jobs:
         with:
           python-version: "3.12"
       - name: Prepare bounded text-only PR diff
+        id: diff
+        continue-on-error: true
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python scripts/reviewers/prepare_diff.py
       - name: Review with xAI
         id: review
+        if: steps.diff.outcome == 'success'
         continue-on-error: true
         env:
           REVIEW_PROVIDER: xai
+          PR_IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           REVIEW_MODEL: ${{ vars.XAI_REVIEW_MODEL }}
           REVIEW_API_KEY: ${{ github.event.pull_request.head.repo.full_name == github.repository && secrets.XAI_API_KEY || '' }}
         run: python scripts/reviewers/provider_review.py
