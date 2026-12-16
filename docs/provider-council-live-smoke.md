@@ -11,8 +11,7 @@ The secret is passed only as `REVIEW_API_KEY` to the provider adapter. It is not
 
 ## Execution
 
-- A push to the dedicated smoke branch runs the current PR #19 review.
-- A manual dispatch accepts an existing same-repository PR number and its exact trusted base commit SHA.
+- A manual dispatch accepts an existing same-repository PR number and its exact trusted base commit SHA. The live API call is intentionally manual so blocked requests are not retried on every source push.
 - Fork PRs must not be targeted by this workflow.
 - The bounded diff preparation step blocks binary changes, oversized diffs, and probable credentials/private keys.
 - The OpenAI review step records returned token counts when available. It does not claim billed cost unless the provider returns that evidence.
