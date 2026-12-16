@@ -61,6 +61,7 @@ jobs:
 
   anthropic:
     name: Anthropic review
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
@@ -105,6 +106,7 @@ jobs:
 
   xai:
     name: xAI / Grok review
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
@@ -149,6 +151,7 @@ jobs:
 
   duck:
     name: DuckDuckGo web research
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha
     runs-on: ubuntu-latest
     timeout-minutes: 8
     outputs:
@@ -188,7 +191,7 @@ jobs:
 
   council-result:
     name: Council result
-    if: always()
+    if: always() && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha
     needs: [openai, anthropic, xai, duck]
     runs-on: ubuntu-latest
     steps:
