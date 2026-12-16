@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import tempfile
 import unittest
@@ -10,6 +11,8 @@ from ulpa import signing
 
 
 class _FakeSignature:
+    """Deterministic test double; this is not a cryptographic implementation."""
+
     def __init__(self, algorithm, secret_key=None):
         if algorithm != "ML-DSA-87":
             raise AssertionError("algorithm downgrade")
@@ -21,15 +24,20 @@ class _FakeSignature:
     def __exit__(self, *args):
         return False
 
+    @staticmethod
+    def _fixture_signature(message, context):
+        # Bind the complete message so the test double detects any packet change.
+        return b"fake-signature:" + hashlib.sha3_256(context + b"\x00" + message).digest()
+
     def sign_with_ctx_str(self, message, context):
-        if not self.secret_key or context != b"ULPA-PACKET-SIGNATURE/1.0":
+        if not self.secret_key or context != signing.CONTEXT:
             raise AssertionError("missing key or wrong ML-DSA context")
-        return b"fake-signature:" + context + message[:8]
+        return self._fixture_signature(message, context)
 
     def verify_with_ctx_str(self, message, signature, context, public_key):
         return (
-            signature == b"fake-signature:" + context + message[:8]
-            and context == b"ULPA-PACKET-SIGNATURE/1.0"
+            signature == self._fixture_signature(message, context)
+            and context == signing.CONTEXT
             and public_key == b"trusted-public"
         )
 
