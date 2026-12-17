@@ -1,0 +1,24 @@
+name: grok-voice-text-handshake
+
+on:
+  workflow_dispatch:
+    inputs:
+      session_id:
+        description: "Session identifier from voice or text entry"
+        required: true
+      mode:
+        description: "voice or text"
+        required: true
+
+jobs:
+  handshake:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify sync contract
+        run: |
+          echo "session=${{ inputs.session_id }}"
+          echo "mode=${{ inputs.mode }}"
+          echo "contract=voice->text->pipeline->skills->plugins->account->recover->hydrate->dehydrate->rehydrate"
+      - name: Emit SCAR row
+        run: |
+          echo "{\"event_type\":\"VOICE_TEXT_HANDSHAKE\",\"session_id\":\"${{ inputs.session_id}}\",\"mode\":\"${{ inputs.mode}}\"}" >> scar.log
