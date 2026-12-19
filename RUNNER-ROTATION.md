@@ -30,7 +30,7 @@ Configure these repository secrets:
 - `ULPA_RUNNER_TOKEN`: fine-grained token with repository **Administration: read** permission, used only to identify online, idle self-hosted runners.
 - `ULPA_BILLING_TOKEN`: token with **Plan: read** permission for the selected billing account, used only to read account usage.
 
-If billing access or an explicit minute limit is unavailable, the event records billing evidence as unverifiable; the router does not fabricate usage or utilization. Usage-limit-reached recovery can still select a configured fallback. If runner inventory cannot be read, self-hosted pools are not treated as available.
+If billing access or an explicit minute limit is unavailable, the event records billing evidence as `UNVERIFIABLE`; the router does not fabricate usage or utilization. Usage-limit-reached recovery can still select a configured fallback. If runner inventory cannot be read, self-hosted pools are not treated as available.
 
 ## Selection and recovery
 
