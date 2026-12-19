@@ -163,16 +163,16 @@ def get_online_self_hosted(repo: str, pools: list[Pool], token: str | None) -> s
 
 def get_billing_minutes(account: str, scope: str, token: str | None, now: datetime) -> tuple[float | None, str]:
     if not token or not account or scope not in {"user", "org"}:
-        return None, "billing_usage_unconfigured"
+        return None, "UNVERIFIABLE"
     endpoint = "users" if scope == "user" else "organizations"
     encoded_account = urllib.parse.quote(account, safe="")
     url = f"{API}/{endpoint}/{encoded_account}/settings/billing/usage?year={now.year}&month={now.month}"
     try:
         payload = _request_json(url, token)
         minutes = parse_actions_minutes(payload)
-        return minutes, "verified" if minutes is not None else "billing_minutes_not_returned"
+        return minutes, "VERIFIED" if minutes is not None else "UNVERIFIABLE"
     except (OSError, ValueError, urllib.error.URLError, json.JSONDecodeError):
-        return None, "billing_usage_unavailable"
+        return None, "UNVERIFIABLE"
 
 
 def build_event(
