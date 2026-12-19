@@ -1,10 +1,32 @@
 name: CI — Sovereign Device Validation
+run-name: Sovereign CI | rotation=${{ inputs.rotation_attempt || '0' }} | requested_pool=${{ inputs.runner_pool || 'auto' }}
 
 on:
   push:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      runner_pool:
+        description: "Pool name or auto"
+        required: false
+        default: "auto"
+        type: string
+      source_pool:
+        description: "Pool used by the failed run when recovering"
+        required: false
+        default: ""
+        type: string
+      usage_limit_reached:
+        description: "Set only for a usage-limit recovery dispatch"
+        required: false
+        default: false
+        type: boolean
+      rotation_attempt:
+        description: "Bounded recovery attempt counter"
+        required: false
+        default: "0"
+        type: string
 
 permissions:
   contents: read
@@ -14,9 +36,56 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  conformance:
-    name: GitHub-hosted Ubuntu runtime conformance
+  runner-route:
+    name: Select an available runner pool
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runs_on: ${{ steps.route.outputs.runs_on }}
+      pool_name: ${{ steps.route.outputs.pool_name }}
+      trigger_reason: ${{ steps.route.outputs.trigger_reason }}
+    steps:
+      - name: Fetch exact SHA-256 revision without workspace cleanup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          [[ "${GITHUB_SHA:-}" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256 "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Resolve runner pool and account-cycle usage
+        id: route
+        env:
+          ULPA_RUNNER_POOLS: ${{ vars.ULPA_RUNNER_POOLS || '' }}
+          ULPA_RUNNER_TOKEN: ${{ secrets.ULPA_RUNNER_TOKEN }}
+          ULPA_BILLING_TOKEN: ${{ secrets.ULPA_BILLING_TOKEN }}
+          ULPA_BILLING_ACCOUNT: ${{ vars.ULPA_BILLING_ACCOUNT || '' }}
+          ULPA_BILLING_SCOPE: ${{ vars.ULPA_BILLING_SCOPE || 'user' }}
+          ACTIONS_MINUTE_LIMIT: ${{ vars.ACTIONS_MINUTE_LIMIT || '' }}
+          RUNNER_POOL: ${{ inputs.runner_pool || 'auto' }}
+          SOURCE_POOL: ${{ inputs.source_pool || '' }}
+          USAGE_LIMIT_REACHED: ${{ inputs.usage_limit_reached || false }}
+          RUNNER_ROTATION_EVENT_PATH: runner-rotation-event.json
+        run: python3 scripts/runner_rotation.py
+      - name: Preserve structured rotation receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: runner-rotation-event
+          path: runner-rotation-event.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  conformance:
+    name: Runtime conformance and ULPA contract suite
+    needs: runner-route
+    runs-on: ${{ fromJSON(needs['runner-route'].outputs.runs_on) }}
     timeout-minutes: 15
     steps:
       - name: Fetch exact SHA-256 revision without workspace cleanup
@@ -31,16 +100,12 @@ jobs:
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -C "$GITHUB_WORKSPACE" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
-          # The authorization header is scoped to this fetch invocation via git -c; it is not persisted.
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
           printf 'COMMIT=%s\n' "$GITHUB_SHA"
-
       - name: Verify Python runtime
         run: python3 --version
-
       - name: Python syntax gate
         run: python3 -m compileall -q src tests scripts
-
       - name: Full ULPA contract suite
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v

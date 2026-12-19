@@ -1,0 +1,81 @@
+name: ULPA runner quota recovery
+
+on:
+  workflow_run:
+    workflows:
+      - "CI — Sovereign Device Validation"
+      - "ULPA tests"
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ulpa-runner-recovery-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Detect quota failure and dispatch one bounded replacement run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          SOURCE_WORKFLOW: ${{ github.event.workflow_run.name }}
+          SOURCE_DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ "$SOURCE_DISPLAY_TITLE" == *"rotation=1"* ]]; then
+            echo "Recovery already attempted; refusing a second dispatch." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! gh run view "$SOURCE_RUN_ID" --repo "$REPOSITORY" --log-failed > "$RUNNER_TEMP/source-failure.log" 2>/dev/null; then
+            : > "$RUNNER_TEMP/source-failure.log"
+          fi
+          if ! grep -Eiq 'usage limit reached|usage limit|spending limit|minutes quota|included minutes|exceeded.{0,40}minutes' "$RUNNER_TEMP/source-failure.log"; then
+            echo "No usage-limit signature found; no replacement run dispatched." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$SOURCE_WORKFLOW" in
+            "CI — Sovereign Device Validation") TARGET_WORKFLOW="Sovereign_CI.yml" ;;
+            "ULPA tests") TARGET_WORKFLOW="tests.yml" ;;
+            *) echo "Unrecognized source workflow; no dispatch." >&2; exit 1 ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/rotation-artifact"
+          if ! gh run download "$SOURCE_RUN_ID" --repo "$REPOSITORY" --name runner-rotation-event --dir "$RUNNER_TEMP/rotation-artifact" >/dev/null 2>&1; then
+            echo "Rotation receipt missing; refusing to guess source pool." >&2
+            exit 1
+          fi
+          SOURCE_POOL="$(python3 - "$RUNNER_TEMP/rotation-artifact/runner-rotation-event.json" <<'PY'
+          import json, pathlib, sys
+          event = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          pool = event.get("destination_pool")
+          if not isinstance(pool, str) or not pool:
+              raise SystemExit("receipt has no destination_pool")
+          print(pool)
+          PY
+          )"
+          [[ "$SOURCE_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          CURRENT_BRANCH_SHA="$(git ls-remote --heads "https://github.com/$REPOSITORY.git" "refs/heads/$SOURCE_BRANCH" | awk 'NR == 1 { print $1 }')"
+          if [[ "$CURRENT_BRANCH_SHA" != "$SOURCE_SHA" ]]; then
+            echo "Source branch moved since the failed run; refusing to dispatch different code." >&2
+            exit 1
+          fi
+          gh workflow run "$TARGET_WORKFLOW" --repo "$REPOSITORY" --ref "$SOURCE_BRANCH" \
+            -f runner_pool=auto \
+            -f source_pool="$SOURCE_POOL" \
+            -f usage_limit_reached=true \
+            -f rotation_attempt=1
+          echo "Usage-limit failure detected; one replacement run dispatched to the router." >> "$GITHUB_STEP_SUMMARY"
