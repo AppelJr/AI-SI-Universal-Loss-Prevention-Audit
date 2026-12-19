@@ -80,7 +80,7 @@ class RunnerRotationTests(unittest.TestCase):
             now=datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc),
             account="AppelJr", cycle="2026-12", reason=reason,
             source_pool="ubuntu-latest", selected=selected,
-            minutes_used=950, minute_limit=1000, billing_status="verified",
+            minutes_used=950, minute_limit=1000, billing_status="VERIFIED",
         )
         required = {"timestamp", "trigger_reason", "source_pool", "destination_pool", "billing_cycle"}
         self.assertTrue(required.issubset(event))
