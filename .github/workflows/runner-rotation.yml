@@ -29,6 +29,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
           SOURCE_WORKFLOW: ${{ github.event.workflow_run.name }}
           SOURCE_DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
           REPOSITORY: ${{ github.repository }}
@@ -66,6 +67,12 @@ jobs:
           PY
           )"
           [[ "$SOURCE_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          CURRENT_BRANCH_SHA="$(git ls-remote --heads "https://github.com/$REPOSITORY.git" "refs/heads/$SOURCE_BRANCH" | awk 'NR == 1 { print $1 }')"
+          if [[ "$CURRENT_BRANCH_SHA" != "$SOURCE_SHA" ]]; then
+            echo "Source branch moved since the failed run; refusing to dispatch different code." >&2
+            exit 1
+          fi
           gh workflow run "$TARGET_WORKFLOW" --repo "$REPOSITORY" --ref "$SOURCE_BRANCH" \
             -f runner_pool=auto \
             -f source_pool="$SOURCE_POOL" \
