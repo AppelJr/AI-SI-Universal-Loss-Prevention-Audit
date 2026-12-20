@@ -69,7 +69,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS scar_incident_once
   WHERE event_type = 'SEV1_CROSS_LANE_DRAW_CONTAINMENT';
 
 CREATE OR REPLACE FUNCTION ulpa_lane.reject_operation_identity_change()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $operation_identity$
 BEGIN
   IF NEW.operation_id IS DISTINCT FROM OLD.operation_id
      OR NEW.account_id IS DISTINCT FROM OLD.account_id
@@ -84,7 +84,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$operation_identity$;
 
 DROP TRIGGER IF EXISTS operation_identity_immutable ON ulpa_lane.operation;
 CREATE TRIGGER operation_identity_immutable
