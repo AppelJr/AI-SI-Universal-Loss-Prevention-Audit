@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#08131f">
+  <title>ULPA — Universal Loss Prevention Audit</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+  <script src="/dashboard/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <p class="eyebrow">SOVEREIGNTY · ACCOUNTING & EVIDENCE</p>
+      <h1>Universal Loss Prevention Audit</h1>
+      <p class="sub">Invocation-level accounting. Evidence-gated reconciliation. No prompt or completion capture.</p>
+    </div>
+    <div class="top-status"><span id="connection-dot" class="dot"></span><span id="connection-state">DISCONNECTED</span></div>
+  </header>
+
+  <main>
+    <section class="auth panel">
+      <div class="section-head">
+        <div><p class="eyebrow">OWNER SESSION</p><h2>Connect to local ULPA service</h2></div>
+        <span class="tag">LOOPBACK API</span>
+      </div>
+      <form id="connect-form">
+        <label for="api-token">ULPA API bearer token</label>
+        <div class="token-row">
+          <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the local ULPA_API_TOKEN" required>
+          <button class="primary" type="submit">CONNECT</button>
+          <button id="disconnect" class="secondary" type="button">DISCONNECT</button>
+        </div>
+        <p class="hint">Token is held in page memory only. It is not written to localStorage, cookies, URLs, or logs. The service must remain bound to loopback.</p>
+      </form>
+      <p id="auth-message" class="message" role="status">Not connected. Start the ULPA API and enter its token.</p>
+    </section>
+
+    <section class="metrics" aria-label="ULPA metrics">
+      <article class="metric"><span>LEDGER INTEGRITY</span><strong id="metric-integrity">NOT_RUN</strong><small id="metric-entries">No ledger check</small></article>
+      <article class="metric"><span>VERIFIED INVOCATIONS</span><strong id="metric-verified">—</strong><small>Independent invocation evidence only</small></article>
+      <article class="metric"><span>EXCLUDED EVENTS</span><strong id="metric-excluded">—</strong><small>Not included in verified comparison</small></article>
+      <article class="metric"><span>CHAIN HEAD</span><strong id="metric-head">—</strong><small>Hash-chain continuity, not signer identity</small></article>
+    </section>
+
+    <section class="panel">
+      <div class="section-head"><div><p class="eyebrow">CONTROL PLANE</p><h2>Runtime and evidence gates</h2></div><button id="refresh" class="secondary" type="button" disabled>REFRESH</button></div>
+      <div id="gate-grid" class="gate-grid">
+        <div class="gate"><span>Provider adapters</span><strong>NOT_CONNECTED</strong></div>
+        <div class="gate"><span>Billing reconciliation</span><strong>NOT_RUN</strong></div>
+        <div class="gate"><span>Signed SCAR</span><strong>NOT_RUN</strong></div>
+        <div class="gate"><span>Production certification</span><strong>NOT_CERTIFIED</strong></div>
+      </div>
+      <p class="hint">A valid hash chain does not authenticate a signer, provider, billing source, or trusted timestamp. Missing evidence remains NOT_RUN / UNVERIFIABLE.</p>
+    </section>
+
+    <section class="panel">
+      <div class="section-head"><div><p class="eyebrow">MODEL ACCOUNTING</p><h2>Verified invocation comparison</h2></div><span class="tag">VERIFIED ONLY</span></div>
+      <div id="comparison" class="table-wrap"><p class="empty">Connect to load verified records.</p></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head"><div><p class="eyebrow">APPEND-ONLY LEDGER</p><h2>Recent invocation events</h2></div><label class="limit">Rows <select id="event-limit"><option>25</option><option selected>50</option><option>100</option><option>200</option></select></label></div>
+      <div id="events" class="events"><p class="empty">Connect to load ledger metadata.</p></div>
+    </section>
+
+    <section class="panel boundary">
+      <p class="eyebrow">EVIDENCE BOUNDARY</p>
+      <p>ULPA records one event per actual provider invocation. Prompts, completions, message text, embeddings, credentials, and raw provider payloads are prohibited. Token counts are not billed cost. Retry counts are not proof of waste. Published list-price estimates are not provider invoices. Only independently verified invocation records may enter the comparison.</p>
+      <p id="last-updated" class="hint">Last refresh: never</p>
+    </section>
+  </main>
+  <footer>ULPA · Evidence-first accounting · <a href="https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit">Source repository</a></footer>
+</body>
+</html>
