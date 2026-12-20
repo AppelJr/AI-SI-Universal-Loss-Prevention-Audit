@@ -296,6 +296,8 @@ class LaneIsolationPostgresTests(unittest.TestCase):
         self.conn.execute("SET ROLE ulpa_app")
         with self.assertRaises(errors.InsufficientPrivilege):
             self.conn.execute("UPDATE ulpa_lane.lane_meter SET consumed_units=1 WHERE meter_id=%s", (self.meter,))
+        self.conn.rollback()
+        self.conn.execute("SET ROLE ulpa_app")
         with self.assertRaises(errors.InsufficientPrivilege):
             self.conn.execute(
                 """INSERT INTO ulpa_lane.usage_draw
@@ -304,8 +306,6 @@ class LaneIsolationPostgresTests(unittest.TestCase):
                 (uid(), self.operation, self.meter, self.account, self.lane, self.provider, self.unit, self.epoch),
             )
         self.conn.rollback()
-        self.conn.execute("RESET ROLE")
-        self.conn.commit()
 
     def test_queue_release_requires_authorization_and_is_idempotent(self):
         with self.assertRaises(errors.InsufficientPrivilege):
