@@ -58,6 +58,19 @@ class ULPAHttpApiTests(unittest.TestCase):
         value.update(overrides)
         return value
 
+
+    def test_dashboard_assets_are_served_without_exposing_api_data(self):
+        status, body = self.request("/")
+        self.assertEqual(status, 200)
+        self.assertIn("Universal Loss Prevention Audit", body)
+        status, css = self.request("/dashboard/style.css")
+        self.assertEqual(status, 200)
+        self.assertIn("color-scheme:dark", css)
+        status, js = self.request("/dashboard/app.js")
+        self.assertEqual(status, 200)
+        self.assertIn("Authorization:'Bearer '+token", js)
+        self.assertEqual(self.request("/v1/status")[0], 401)
+
     def test_auth_required_and_health(self):
         self.assertEqual(self.request("/health")[0], 401)
         status, body = self.request("/health", token=self.token)
