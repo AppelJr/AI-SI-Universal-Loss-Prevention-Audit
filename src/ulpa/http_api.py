@@ -41,7 +41,7 @@ def create_server(
     if not isinstance(token, str) or len(token.encode("utf-8")) < 32:
         raise ValueError("ULPA_API_TOKEN_MUST_BE_AT_LEAST_32_BYTES")
     ledger = HashChainLedger(ledger_path)
-    dashboard_root = Path(__file__).resolve().parents[2] / "dashboard"
+    dashboard_root = Path(__file__).resolve().parent / "dashboard"
     dashboard_assets = {
         "/": ("index.html", "text/html; charset=utf-8"),
         "/dashboard": ("index.html", "text/html; charset=utf-8"),
