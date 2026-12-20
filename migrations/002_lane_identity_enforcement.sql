@@ -193,7 +193,7 @@ REVOKE ALL ON ulpa_lane.lane_meter, ulpa_lane.usage_draw,
   ulpa_lane.provider_transfer, ulpa_lane.queue_release FROM PUBLIC;
 REVOKE ALL ON FUNCTION ulpa_lane.draw_usage(uuid, text, bigint, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION ulpa_lane.suspend_lane_and_alert(text, uuid, jsonb) FROM PUBLIC;
-REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) FROM PUBLIC;\nREVOKE ALL ON FUNCTION ulpa_lane.schedule_retry(uuid, timestamptz) FROM PUBLIC;\nREVOKE ALL ON FUNCTION ulpa_lane.transfer_allowance(uuid, uuid, text, text, uuid, uuid, text, bigint, text) FROM PUBLIC;
 
 DO $$
 BEGIN
@@ -205,7 +205,7 @@ BEGIN
       ulpa_lane.usage_draw, ulpa_lane.scar_event TO ulpa_app;
     GRANT EXECUTE ON FUNCTION ulpa_lane.draw_usage(uuid, text, bigint, uuid) TO ulpa_app;
     GRANT EXECUTE ON FUNCTION ulpa_lane.suspend_lane_and_alert(text, uuid, jsonb) TO ulpa_app;
-    GRANT EXECUTE ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) TO ulpa_app;
+    GRANT EXECUTE ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) TO ulpa_app;\n    GRANT EXECUTE ON FUNCTION ulpa_lane.schedule_retry(uuid, timestamptz) TO ulpa_app;\n    GRANT EXECUTE ON FUNCTION ulpa_lane.transfer_allowance(uuid, uuid, text, text, uuid, uuid, text, bigint, text) TO ulpa_app;
   END IF;
 END;
 $$;
