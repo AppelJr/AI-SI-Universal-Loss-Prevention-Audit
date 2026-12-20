@@ -130,9 +130,28 @@ class LaneIsolationPostgresTests(unittest.TestCase):
                VALUES (%s,'legacy-account','legacy-lane','openai','tokens',%s,%s,'legacy-op')""",
             (operation, meter, epoch),
         )
-        self.conn.commit()  # durable pre-composite-key row
+        legacy_draw = uid()
+        self.conn.execute(
+            """INSERT INTO ulpa_lane.usage_draw
+               (draw_id, operation_id, meter_id, account_id, lane_id, provider_id,
+                unit, epoch_id, request_key, amount)
+               VALUES (%s,%s,%s,'legacy-account','legacy-lane','anthropic',
+                       'tokens',%s,'legacy-pre-constraint',7)""",
+            (legacy_draw, operation, meter, epoch),
+        )
+        self.conn.commit()  # legacy operation and mismatched draw are durable before composite constraints
         self.conn.execute(ENFORCEMENT_SQL)
         self.conn.commit()
+        self.assertEqual(self.conn.execute(
+            "SELECT count(*) FROM ulpa_lane.usage_draw WHERE draw_id=%s", (legacy_draw,)
+        ).fetchone()[0], 0)
+        self.assertEqual(self.conn.execute(
+            "SELECT count(*) FROM ulpa_lane.usage_draw_quarantine WHERE draw_id=%s", (legacy_draw,)
+        ).fetchone()[0], 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT count(*) FROM ulpa_lane.scar_event WHERE draw_id=%s AND event_type='LEGACY_USAGE_DRAW_QUARANTINED'",
+            (legacy_draw,),
+        ).fetchone()[0], 1)
         with self.assertRaises(errors.ForeignKeyViolation):
             self.conn.execute(
                 """INSERT INTO ulpa_lane.usage_draw
