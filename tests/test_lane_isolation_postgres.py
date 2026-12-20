@@ -106,7 +106,7 @@ class LaneIsolationPostgresTests(unittest.TestCase):
                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,1)""",
                         (uid(), self.operation, meter, account, lane, provider, unit, epoch, "bad-" + str(uid())),
                     )
-                    self.conn.rollback()
+                self.conn.rollback()
 
     def test_legacy_operation_row_cannot_be_reused_for_mismatched_draw_after_migration(self):
         # Recreate the pre-enforcement schema and insert the legacy operation row.
