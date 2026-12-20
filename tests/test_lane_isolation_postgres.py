@@ -27,7 +27,8 @@ class LaneIsolationPostgresTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.conn = psycopg.connect(DSN)
-        self.conn.execute("DO $ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ulpa_app') THEN CREATE ROLE ulpa_app NOLOGIN; END IF; END $;")
+        if self.conn.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", ("ulpa_app",)).fetchone() is None:
+            self.conn.execute("CREATE ROLE ulpa_app NOLOGIN")
         self.conn.execute("DROP SCHEMA IF EXISTS ulpa_lane CASCADE")
         self.conn.commit()
         self.conn.execute(BASE_SQL)
