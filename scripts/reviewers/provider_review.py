@@ -160,8 +160,10 @@ def main() -> int:
 
     if provider not in ("openai", "anthropic", "xai"):
         return finish("FAIL", "Unsupported provider configuration.", 1)
-    if os.environ.get("PR_IS_FORK", "").lower() == "true":
-        return finish("BLOCKED", "Fork PR provider calls are disabled by policy.", 78)
+    is_fork = os.environ.get("PR_IS_FORK", "").lower() == "true"
+    trusted_context = os.environ.get("ULPA_TRUSTED_REVIEW_CONTEXT", "")
+    if is_fork and trusted_context != "workflow_run":
+        return finish("BLOCKED", "Fork PR provider calls require the trusted workflow_run execution boundary.", 78)
     if not key:
         return finish("BLOCKED", "Required provider secret is unavailable (fork PRs do not receive repository secrets).", 78)
     if not model:
