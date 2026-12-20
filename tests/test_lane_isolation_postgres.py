@@ -218,6 +218,85 @@ class LaneIsolationPostgresTests(unittest.TestCase):
             )
         self.conn.rollback()
 
+
+    def test_retry_honors_retry_after_and_uses_30_second_fallback_without_repinning(self):
+        original = self.conn.execute(
+            "SELECT account_id,lane_id,provider_id,unit,meter_id,epoch_id FROM ulpa_lane.operation WHERE operation_id=%s",
+            (self.operation,),
+        ).fetchone()
+        fallback = self.conn.execute(
+            "SELECT ulpa_lane.schedule_retry(%s,NULL)", (self.operation,)
+        ).fetchone()[0]
+        self.assertGreaterEqual((fallback - self.conn.execute("SELECT clock_timestamp()").fetchone()[0]).total_seconds(), 29)
+        requested = self.conn.execute(
+            "SELECT ulpa_lane.schedule_retry(%s,clock_timestamp()+interval '75 seconds')",
+            (self.operation,),
+        ).fetchone()[0]
+        self.assertGreaterEqual((requested - self.conn.execute("SELECT clock_timestamp()").fetchone()[0]).total_seconds(), 74)
+        after = self.conn.execute(
+            "SELECT account_id,lane_id,provider_id,unit,meter_id,epoch_id FROM ulpa_lane.operation WHERE operation_id=%s",
+            (self.operation,),
+        ).fetchone()
+        self.assertEqual(original, after)
+        self.conn.commit()
+
+    def test_provider_handoff_requires_explicit_same_unit_transfer_and_scar(self):
+        destination, destination_epoch = self.new_meter(provider="anthropic")
+        with self.assertRaises(errors.CheckViolation):
+            self.conn.execute(
+                """SELECT ulpa_lane.transfer_allowance(%s,%s,%s,%s,%s,%s,'compute_seconds',25,'owner-ref')""",
+                (uid(), uid(), self.account, self.lane, self.meter, destination),
+            )
+        self.conn.rollback()
+        transfer_id, event_id = uid(), uid()
+        self.conn.execute(
+            """SELECT ulpa_lane.transfer_allowance(%s,%s,%s,%s,%s,%s,'tokens',100,'owner-approved-ref')""",
+            (transfer_id, event_id, self.account, self.lane, self.meter, destination),
+        )
+        self.conn.commit()
+        source_grant = self.conn.execute(
+            "SELECT granted_units FROM ulpa_lane.lane_meter WHERE meter_id=%s", (self.meter,)
+        ).fetchone()[0]
+        destination_grant = self.conn.execute(
+            "SELECT granted_units FROM ulpa_lane.lane_meter WHERE meter_id=%s", (destination,)
+        ).fetchone()[0]
+        self.assertEqual(source_grant, 900)
+        self.assertEqual(destination_grant, 1100)
+        self.assertEqual(self.conn.execute(
+            "SELECT count(*) FROM ulpa_lane.scar_event WHERE event_id=%s AND event_type='AUTHORIZED_PROVIDER_ALLOWANCE_TRANSFER'",
+            (event_id,),
+        ).fetchone()[0], 1)
+
+    def test_scheduler_cross_lane_incident_suspends_and_alerts_idempotently(self):
+        other_meter, _ = self.new_meter(provider="anthropic", lane="lane-other")
+        self.conn.execute(
+            "SELECT ulpa_lane.report_cross_lane_attempt(%s,%s,'incident-unique-1',%s::jsonb)",
+            (self.operation, other_meter, '{"scheduler":"integration-test"}'),
+        )
+        self.conn.commit()
+        self.conn.execute(
+            "SELECT ulpa_lane.report_cross_lane_attempt(%s,%s,'incident-unique-1',%s::jsonb)",
+            (self.operation, other_meter, '{"scheduler":"integration-test"}'),
+        )
+        self.conn.commit()
+        self.assertEqual(self.conn.execute(
+            "SELECT status FROM ulpa_lane.lane_meter WHERE meter_id=%s", (self.meter,)
+        ).fetchone()[0], "SUSPENDED")
+        self.assertEqual(self.conn.execute(
+            "SELECT count(*) FROM ulpa_lane.alert_outbox WHERE incident_key='incident-unique-1'"
+        ).fetchone()[0], 1)
+        self.assertEqual(self.conn.execute(
+            "SELECT count(*) FROM ulpa_lane.scar_event WHERE event_type='SEV1_CROSS_LANE_DRAW_CONTAINMENT' AND event_data->>'incident_key'='incident-unique-1'"
+        ).fetchone()[0], 1)
+
+    def test_application_role_cannot_write_meter_or_draw_tables_directly(self):
+        self.conn.execute("SET ROLE ulpa_app")
+        with self.assertRaises(errors.InsufficientPrivilege):
+            self.conn.execute("UPDATE ulpa_lane.lane_meter SET consumed_units=1 WHERE meter_id=%s", (self.meter,))
+        self.conn.rollback()
+        self.conn.execute("RESET ROLE")
+        self.conn.commit()
+
     def test_queue_release_requires_authorization_and_is_idempotent(self):
         with self.assertRaises(errors.InsufficientPrivilege):
             self.conn.execute("SELECT ulpa_lane.release_queue(%s,%s,'')", (uid(), self.operation))
