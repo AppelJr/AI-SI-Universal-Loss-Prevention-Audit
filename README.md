@@ -55,6 +55,43 @@ The event contract is allowlist-based and rejects unknown/content-bearing fields
 
 Run: `PYTHONPATH=src python -m unittest discover -s tests -v`
 
+## Runnable local dashboard
+
+The repository includes a native, dependency-free dashboard served by the ULPA API. It reads the canonical ULPA ledger directly; it is not a separate mock data store.
+
+### Start on iPhone, Linux, or macOS
+
+Python 3.11 or later is required. From the repository root:
+
+```sh
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -e .
+export ULPA_API_HOST=127.0.0.1
+export ULPA_API_PORT=9896
+export ULPA_LEDGER_PATH="$PWD/data/ulpa/invocations.jsonl"
+export ULPA_API_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+umask 077
+printf '%s' "$ULPA_API_TOKEN" > .ulpa-api-token
+ulpa-api
+```
+
+Open `http://127.0.0.1:9896/` on the same device and paste the token into the owner-session field. The token is held in page memory only and is cleared on disconnect or page reload. Do not commit `.ulpa-api-token`.
+
+The server refuses non-loopback binds. The dashboard shell and static assets are served without the token; all ledger and evidence API routes require the bearer token. The browser receives no provider credentials and has no ledger-write controls.
+
+### Dashboard surfaces
+
+- Service and ledger integrity status, with empty ledger reported as `NOT_RUN`.
+- Verified invocation comparison using the existing five-dimension ULPA verifier.
+- Recent metadata-only invocation records.
+- Explicit provider-adapter, billing-reconciliation, signed-SCAR, and production-certification states.
+- No automatic ledger repair, estimated savings leaderboard, or fabricated zero values.
+
+### Runtime event ingestion
+
+Trusted serving adapters use `ProviderInvocationRecorder` from `src/ulpa/runtime.py` at the actual provider call boundary. The HTTP append endpoint is an integration boundary for trusted local adapters, not proof that a provider was called. It rejects `VERIFIED` status unless an independent verifier is integrated; successful unauthenticated-to-evidence transitions are never inferred from a hash-chain append.
+
 ## Provider Verification Adapter Interface v1.0.1
 
 Read-only interface. Field-level evidence status. Explicit capability declarations.
