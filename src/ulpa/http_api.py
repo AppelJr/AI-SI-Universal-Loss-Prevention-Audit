@@ -41,6 +41,14 @@ def create_server(
     if not isinstance(token, str) or len(token.encode("utf-8")) < 32:
         raise ValueError("ULPA_API_TOKEN_MUST_BE_AT_LEAST_32_BYTES")
     ledger = HashChainLedger(ledger_path)
+    dashboard_root = Path(__file__).resolve().parents[2] / "dashboard"
+    dashboard_assets = {
+        "/": ("index.html", "text/html; charset=utf-8"),
+        "/dashboard": ("index.html", "text/html; charset=utf-8"),
+        "/dashboard/": ("index.html", "text/html; charset=utf-8"),
+        "/dashboard/style.css": ("style.css", "text/css; charset=utf-8"),
+        "/dashboard/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    }
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "ULPAReadAppend/1.0"
@@ -78,11 +86,44 @@ def create_server(
                 "integrity": "VALID" if exists else "NOT_RUN",
             }
 
+        def _dashboard_asset(self, path: str) -> bool:
+            asset = dashboard_assets.get(path)
+            if asset is None:
+                return False
+            filename, content_type = asset
+            try:
+                raw = (dashboard_root / filename).read_bytes()
+            except OSError:
+                self._json(503, {"state": "UNAVAILABLE", "reason": "DASHBOARD_ASSET_MISSING"})
+                return True
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self'; style-src 'self'; "
+                "connect-src 'self'; img-src 'self' data:; base-uri 'none'; "
+                "frame-ancestors 'none'; form-action 'self'",
+            )
+            self.end_headers()
+            self.wfile.write(raw)
+            return True
+
         def do_GET(self) -> None:
+            route = urlsplit(self.path)
+            if route.path in dashboard_assets:
+                if route.query:
+                    self._json(400, {"state": "DENY", "reason": "DASHBOARD_QUERY_NOT_SUPPORTED"})
+                else:
+                    self._dashboard_asset(route.path)
+                return
             if not self._authorized():
                 self._json(401, {"state": "DENY", "reason": "AUTH_REQUIRED"})
                 return
-            route = urlsplit(self.path)
             if route.query and route.path != "/v1/events":
                 self._json(400, {"state": "DENY", "reason": "QUERY_NOT_SUPPORTED"})
                 return
