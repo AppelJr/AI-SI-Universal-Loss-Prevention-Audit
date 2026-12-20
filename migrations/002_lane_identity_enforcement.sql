@@ -1,5 +1,47 @@
 -- ULPA Act-Wide Lane Isolation v1.3 — enforcement migration.
 -- Composite constraints close the independent-FK identity substitution gap.
+-- Preserve incompatible pre-migration draws as explicit quarantine evidence.
+CREATE TABLE IF NOT EXISTS ulpa_lane.usage_draw_quarantine (
+    draw_id uuid PRIMARY KEY,
+    legacy_row jsonb NOT NULL,
+    quarantine_reason text NOT NULL,
+    quarantined_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+INSERT INTO ulpa_lane.usage_draw_quarantine(draw_id, legacy_row, quarantine_reason)
+SELECT d.draw_id, to_jsonb(d),
+       'legacy draw identity differs from its operation or meter identity'
+  FROM ulpa_lane.usage_draw d
+  JOIN ulpa_lane.operation o ON o.operation_id = d.operation_id
+  JOIN ulpa_lane.lane_meter m ON m.meter_id = d.meter_id
+ WHERE d.account_id IS DISTINCT FROM o.account_id
+    OR d.lane_id IS DISTINCT FROM o.lane_id
+    OR d.provider_id IS DISTINCT FROM o.provider_id
+    OR d.unit IS DISTINCT FROM o.unit
+    OR d.meter_id IS DISTINCT FROM o.meter_id
+    OR d.epoch_id IS DISTINCT FROM o.epoch_id
+    OR d.account_id IS DISTINCT FROM m.account_id
+    OR d.lane_id IS DISTINCT FROM m.lane_id
+    OR d.provider_id IS DISTINCT FROM m.provider_id
+    OR d.unit IS DISTINCT FROM m.unit
+    OR d.epoch_id IS DISTINCT FROM m.epoch_id
+ON CONFLICT (draw_id) DO NOTHING;
+
+INSERT INTO ulpa_lane.scar_event(
+  event_id, event_type, operation_id, draw_id, account_id, lane_id,
+  provider_id, unit, amount, event_data
+)
+SELECT gen_random_uuid(), 'LEGACY_USAGE_DRAW_QUARANTINED',
+       d.operation_id, d.draw_id, d.account_id, d.lane_id,
+       d.provider_id, d.unit, d.amount,
+       jsonb_build_object('reason', 'composite identity mismatch', 'migration', '002_lane_identity_enforcement')
+  FROM ulpa_lane.usage_draw d
+  JOIN ulpa_lane.usage_draw_quarantine q ON q.draw_id = d.draw_id
+ON CONFLICT DO NOTHING;
+
+DELETE FROM ulpa_lane.usage_draw d
+ USING ulpa_lane.usage_draw_quarantine q
+ WHERE q.draw_id = d.draw_id;
+
 ALTER TABLE ulpa_lane.operation
   ADD CONSTRAINT operation_identity_unique
   UNIQUE (operation_id, account_id, lane_id, provider_id, unit, meter_id, epoch_id);
@@ -160,46 +202,6 @@ END;
 $$;
 
 
-CREATE OR REPLACE FUNCTION ulpa_lane.report_cross_lane_attempt(
-    p_operation_id uuid, p_attempted_meter_id uuid,
-    p_incident_key text, p_evidence jsonb
-) RETURNS void
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, ulpa_lane
-AS $
-DECLARE
-    v_op ulpa_lane.operation%ROWTYPE;
-    v_attempted ulpa_lane.lane_meter%ROWTYPE;
-BEGIN
-    SELECT * INTO v_op FROM ulpa_lane.operation
-     WHERE operation_id = p_operation_id FOR UPDATE;
-    IF NOT FOUND THEN RAISE EXCEPTION 'operation not found' USING ERRCODE = 'P0002'; END IF;
-    SELECT * INTO v_attempted FROM ulpa_lane.lane_meter
-     WHERE meter_id = p_attempted_meter_id;
-    IF NOT FOUND THEN RAISE EXCEPTION 'attempted meter not found' USING ERRCODE = 'P0002'; END IF;
-    IF v_op.account_id = v_attempted.account_id
-       AND v_op.lane_id = v_attempted.lane_id
-       AND v_op.provider_id = v_attempted.provider_id
-       AND v_op.unit = v_attempted.unit
-       AND v_op.meter_id = v_attempted.meter_id
-       AND v_op.epoch_id = v_attempted.epoch_id THEN
-      RAISE EXCEPTION 'attempted meter is not cross-lane' USING ERRCODE = '22023';
-    END IF;
-    PERFORM ulpa_lane.suspend_lane_and_alert(
-      p_incident_key, v_op.meter_id,
-      jsonb_build_object(
-        'operation_id', p_operation_id,
-        'expected', jsonb_build_object('account_id',v_op.account_id,'lane_id',v_op.lane_id,
-          'provider_id',v_op.provider_id,'unit',v_op.unit,'meter_id',v_op.meter_id),
-        'attempted', jsonb_build_object('account_id',v_attempted.account_id,'lane_id',v_attempted.lane_id,
-          'provider_id',v_attempted.provider_id,'unit',v_attempted.unit,'meter_id',v_attempted.meter_id),
-        'scheduler_evidence', COALESCE(p_evidence, '{}'::jsonb)
-      )
-    );
-END;
-$;
-
 -- Queue release requires an explicit authorization reference and a live pinned
 -- operation meter. The operation identity is never rewritten during retry.
 CREATE OR REPLACE FUNCTION ulpa_lane.release_queue(
@@ -238,7 +240,7 @@ REVOKE ALL ON ulpa_lane.lane_meter, ulpa_lane.usage_draw,
   ulpa_lane.provider_transfer, ulpa_lane.queue_release FROM PUBLIC;
 REVOKE ALL ON FUNCTION ulpa_lane.draw_usage(uuid, text, bigint, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION ulpa_lane.suspend_lane_and_alert(text, uuid, jsonb) FROM PUBLIC;
-REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) FROM PUBLIC;\nREVOKE ALL ON FUNCTION ulpa_lane.schedule_retry(uuid, timestamptz) FROM PUBLIC;\nREVOKE ALL ON FUNCTION ulpa_lane.transfer_allowance(uuid, uuid, text, text, uuid, uuid, text, bigint, text) FROM PUBLIC;\nREVOKE ALL ON FUNCTION ulpa_lane.report_cross_lane_attempt(uuid, uuid, text, jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) FROM PUBLIC;
 
 DO $$
 BEGIN
@@ -250,7 +252,7 @@ BEGIN
       ulpa_lane.usage_draw, ulpa_lane.scar_event TO ulpa_app;
     GRANT EXECUTE ON FUNCTION ulpa_lane.draw_usage(uuid, text, bigint, uuid) TO ulpa_app;
     GRANT EXECUTE ON FUNCTION ulpa_lane.suspend_lane_and_alert(text, uuid, jsonb) TO ulpa_app;
-    GRANT EXECUTE ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) TO ulpa_app;\n    GRANT EXECUTE ON FUNCTION ulpa_lane.schedule_retry(uuid, timestamptz) TO ulpa_app;\n    GRANT EXECUTE ON FUNCTION ulpa_lane.transfer_allowance(uuid, uuid, text, text, uuid, uuid, text, bigint, text) TO ulpa_app;\n    GRANT EXECUTE ON FUNCTION ulpa_lane.report_cross_lane_attempt(uuid, uuid, text, jsonb) TO ulpa_app;\n    GRANT USAGE ON SCHEMA ulpa_lane TO ulpa_app;
+    GRANT EXECUTE ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) TO ulpa_app;
   END IF;
 END;
 $$;
