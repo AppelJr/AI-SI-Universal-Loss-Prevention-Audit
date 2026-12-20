@@ -264,7 +264,8 @@ $$;
 
 REVOKE ALL ON ulpa_lane.lane_meter, ulpa_lane.usage_draw,
   ulpa_lane.scar_event, ulpa_lane.alert_outbox,
-  ulpa_lane.provider_transfer, ulpa_lane.queue_release FROM PUBLIC;
+  ulpa_lane.provider_transfer, ulpa_lane.queue_release,
+  ulpa_lane.usage_draw_quarantine FROM PUBLIC;
 REVOKE ALL ON FUNCTION ulpa_lane.draw_usage(uuid, text, bigint, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION ulpa_lane.suspend_lane_and_alert(text, uuid, jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) FROM PUBLIC;
