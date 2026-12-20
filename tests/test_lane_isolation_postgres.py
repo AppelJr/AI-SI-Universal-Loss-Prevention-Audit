@@ -13,7 +13,7 @@ from psycopg import errors
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_SQL = (ROOT / "migrations/001_lane_isolation_base.sql").read_text()
-ENFORCEMENT_SQL = (ROOT / "migrations/002_lane_identity_enforcement.sql").read_text()
+ENFORCEMENT_SQL = (ROOT / "migrations/002_lane_identity_enforcement.sql").read_text()\nEXTENSION_SQL = (ROOT / "migrations/003_retry_handoff_containment.sql").read_text()
 DSN = os.environ.get("ULPA_TEST_DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/ulpa_test")
 
 
