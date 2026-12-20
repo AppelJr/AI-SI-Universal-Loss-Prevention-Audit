@@ -106,6 +106,15 @@ def create_server(
                         })
                     elif route.path == "/v1/ledger":
                         self._json(200, state)
+                    elif route.path == "/v1/comparison":
+                        comparison = ledger.verified_model_comparison()
+                        self._json(200, {
+                            "state": "VERIFIED_RECORDS_ONLY",
+                            "verified_invocations": sum(row.get("verified_invocations", 0) for row in comparison.get("models", [])),
+                            "excluded_events": comparison.get("excluded_events", 0),
+                            "excluded_by_dimension": comparison.get("excluded_by_dimension", {}),
+                            "models": comparison.get("models", []),
+                        })
                     elif route.path == "/v1/events":
                         from urllib.parse import parse_qs
                         query = parse_qs(route.query, strict_parsing=True)
