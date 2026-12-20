@@ -50,6 +50,17 @@ The review script records input/output token counts returned by the individual p
 
 For organization-wide reconciliation, use a separately provisioned read-only OpenAI Admin API key with Usage API read access (OPENAI_ADMIN_KEY) and an eligible Anthropic analytics/admin credential (ANTHROPIC_ADMIN_KEY). Those credentials are not interchangeable with inference project keys and must never be printed, pasted into chat, or committed. xAI historical totals require the team's authoritative console/billing export unless a documented reporting API is separately verified. Duck web search returns no per-request token or billed-cost accounting in this lane; both remain NOT_APPLICABLE / NOT_RETURNED, not zero.
 
+## Live provider-call remediation
+
+A provider job marked successful by GitHub Actions may still have a BLOCKED lane status because the adapter uses `continue-on-error` to preserve the aggregate report. Inspect the explicit lane status and step summary, not only the job conclusion.
+
+Observed live run for PR #25 (December 20, 2026):
+- OpenAI credential injection succeeded and the request reached the OpenAI Responses endpoint, but the provider returned HTTP 401 `ip_not_authorized`. The request ID was recorded in the run log. This is an egress-IP allowlist rejection, not an absent API key. The current runner resolved to `ubuntu-latest`; use a self-hosted runner with a stable egress IP already authorized for the project key, then set `OPENAI_RUNNER_LABELS` to that runner's labels. Do not weaken or remove the key's IP restriction merely to make CI pass.
+- Anthropic and xAI were not invoked: their `REVIEW_API_KEY` and `REVIEW_MODEL` values were empty in the trusted job. Configure repository Actions secrets `ANTHROPIC_API_KEY` and `XAI_API_KEY`, plus exact model variables `ANTHROPIC_REVIEW_MODEL` and `XAI_REVIEW_MODEL`. Never paste secret values into a PR, issue, workflow log, or chat.
+- The Duck research lane failed independently with a transport `RuntimeError`; this is not an LLM provider credential failure.
+
+The branch implementation now passes all three LLM secret references only inside their respective trusted invocation steps and allows fork-originated diffs only through the `workflow_run` trust boundary. Because GitHub loads the privileged `workflow_run` definition from the default branch, that fork-policy change is not active until the PR is merged. A successful provider call is not claimed by this documentation.
+
 ## Result semantics
 
 - PASS (LLM lanes): provider request completed and a non-empty review was returned.
