@@ -68,6 +68,29 @@ CREATE UNIQUE INDEX IF NOT EXISTS scar_incident_once
   ON ulpa_lane.scar_event(event_type, (event_data->>'incident_key'))
   WHERE event_type = 'SEV1_CROSS_LANE_DRAW_CONTAINMENT';
 
+CREATE OR REPLACE FUNCTION ulpa_lane.reject_operation_identity_change()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF NEW.operation_id IS DISTINCT FROM OLD.operation_id
+     OR NEW.account_id IS DISTINCT FROM OLD.account_id
+     OR NEW.lane_id IS DISTINCT FROM OLD.lane_id
+     OR NEW.provider_id IS DISTINCT FROM OLD.provider_id
+     OR NEW.unit IS DISTINCT FROM OLD.unit
+     OR NEW.meter_id IS DISTINCT FROM OLD.meter_id
+     OR NEW.epoch_id IS DISTINCT FROM OLD.epoch_id
+     OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key THEN
+    RAISE EXCEPTION 'operation identity is immutable; create a new operation for handoff'
+      USING ERRCODE = '55000';
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+DROP TRIGGER IF EXISTS operation_identity_immutable ON ulpa_lane.operation;
+CREATE TRIGGER operation_identity_immutable
+BEFORE UPDATE ON ulpa_lane.operation
+FOR EACH ROW EXECUTE FUNCTION ulpa_lane.reject_operation_identity_change();
+
 CREATE OR REPLACE FUNCTION ulpa_lane.draw_usage(
     p_operation_id uuid,
     p_request_key text,
@@ -96,6 +119,10 @@ BEGIN
      FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'operation not found' USING ERRCODE = 'P0002';
+    END IF;
+
+    IF v_op.state NOT IN ('QUEUED', 'RUNNING') THEN
+        RAISE EXCEPTION 'operation is not eligible for a usage draw' USING ERRCODE = '55000';
     END IF;
 
     -- Idempotent replay: the same key can only replay the identical draw.
