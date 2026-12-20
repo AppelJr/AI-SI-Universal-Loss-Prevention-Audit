@@ -27,6 +27,7 @@ class LaneIsolationPostgresTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.conn = psycopg.connect(DSN)
+        self.conn.execute("DO $ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ulpa_app') THEN CREATE ROLE ulpa_app NOLOGIN; END IF; END $;")
         self.conn.execute("DROP SCHEMA IF EXISTS ulpa_lane CASCADE")
         self.conn.commit()
         self.conn.execute(BASE_SQL)
@@ -295,6 +296,13 @@ class LaneIsolationPostgresTests(unittest.TestCase):
         self.conn.execute("SET ROLE ulpa_app")
         with self.assertRaises(errors.InsufficientPrivilege):
             self.conn.execute("UPDATE ulpa_lane.lane_meter SET consumed_units=1 WHERE meter_id=%s", (self.meter,))
+        with self.assertRaises(errors.InsufficientPrivilege):
+            self.conn.execute(
+                """INSERT INTO ulpa_lane.usage_draw
+                   (draw_id,operation_id,meter_id,account_id,lane_id,provider_id,unit,epoch_id,request_key,amount)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'direct-write',1)""",
+                (uid(), self.operation, self.meter, self.account, self.lane, self.provider, self.unit, self.epoch),
+            )
         self.conn.rollback()
         self.conn.execute("RESET ROLE")
         self.conn.commit()
