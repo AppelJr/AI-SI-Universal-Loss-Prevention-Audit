@@ -60,15 +60,14 @@ class ULPAHttpApiTests(unittest.TestCase):
 
 
     def test_dashboard_assets_are_served_without_exposing_api_data(self):
-        status, body = self.request("/")
-        self.assertEqual(status, 200)
-        self.assertIn("Universal Loss Prevention Audit", body)
-        status, css = self.request("/dashboard/style.css")
-        self.assertEqual(status, 200)
-        self.assertIn("color-scheme:dark", css)
-        status, js = self.request("/dashboard/app.js")
-        self.assertEqual(status, 200)
-        self.assertIn("Authorization:'Bearer '+token", js)
+        for path, expected in (
+            ("/", "Universal Loss Prevention Audit"),
+            ("/dashboard/style.css", "color-scheme:dark"),
+            ("/dashboard/app.js", "Authorization:'Bearer '+token"),
+        ):
+            with urllib.request.urlopen(self.base + path, timeout=3) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn(expected, response.read().decode("utf-8"))
         self.assertEqual(self.request("/v1/status")[0], 401)
 
     def test_auth_required_and_health(self):
