@@ -177,7 +177,11 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha }}", content)
         self.assertIn("PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}", content)
         self.assertIn("OPENAI_RUNNER_LABELS", content)
-        self.assertIn("ULPA_TRUSTED_REVIEW_CONTEXT: workflow_run", content)\n        self.assertIn("REVIEW_API_KEY: ${{ secrets.OPENAI_PROJ_KEY }}", content)\n        self.assertIn("REVIEW_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}", content)\n        self.assertIn("REVIEW_API_KEY: ${{ secrets.XAI_API_KEY }}", content)\n        self.assertNotIn("head_repository.full_name == github.repository && secrets.", content)
+        self.assertIn("ULPA_TRUSTED_REVIEW_CONTEXT: workflow_run", content)
+        self.assertIn("REVIEW_API_KEY: ${{ secrets.OPENAI_PROJ_KEY }}", content)
+        self.assertIn("REVIEW_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}", content)
+        self.assertIn("REVIEW_API_KEY: ${{ secrets.XAI_API_KEY }}", content)
+        self.assertNotIn("head_repository.full_name == github.repository && secrets.", content)
 
 if __name__ == "__main__":
     unittest.main()
