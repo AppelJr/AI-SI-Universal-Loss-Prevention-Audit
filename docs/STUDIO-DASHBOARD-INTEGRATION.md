@@ -35,7 +35,16 @@ ULPA_API_PORT=9896
 ULPA_API_TOKEN=<same-private-token>
 ```
 
-Then start the existing dashboard on port `9898`. The dashboard calls only:
+In the Studio repository's own shell, load the same token without printing it and start the dashboard:
+
+```sh
+export ULPA_API_HOST=127.0.0.1
+export ULPA_API_PORT=9896
+export ULPA_API_TOKEN="$(cat /absolute/path/to/AI-SI-Universal-Loss-Prevention-Audit/.ulpa-api-token)"
+npm run dashboard
+```
+
+The dashboard listens on port `9898`. The dashboard calls only:
 
 - `GET /api/ulpa/status`
 - `GET /api/ulpa/ledger`
