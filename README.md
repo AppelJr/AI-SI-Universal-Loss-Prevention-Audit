@@ -55,34 +55,25 @@ The event contract is allowlist-based and rejects unknown/content-bearing fields
 
 Run: `PYTHONPATH=src python -m unittest discover -s tests -v`
 
-## Runnable local dashboard
+## Production dashboard and API
 
-The repository includes a native, dependency-free dashboard served by the ULPA API. It reads the canonical ULPA ledger directly; it is not a separate mock data store.
+The dashboard is served by the canonical ULPA API. Production traffic enters through HTTPS on TCP 443 and is reverse-proxied by Nginx to the loopback-only ULPA service on 127.0.0.1:9880. TCP 80 redirects to HTTPS. The ULPA API refuses non-loopback binds.
 
-### Start on iPhone, Linux, or macOS
-
-Python 3.11 or later is required. From the repository root:
+Install on a Linux/systemd host with Nginx, OpenSSL, curl, Python 3.11+, a DNS record pointing to that host, and a valid hostname-matched TLS certificate:
 
 ```sh
-python -m venv .venv
-. .venv/bin/activate
-python -m pip install -e .
-export ULPA_API_HOST=127.0.0.1
-export ULPA_API_PORT=9896
-export ULPA_LEDGER_PATH="$PWD/data/ulpa/invocations.jsonl"
-export ULPA_API_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
-umask 077
-printf '%s' "$ULPA_API_TOKEN" > .ulpa-api-token
-ulpa-api
+sudo deploy/production/install.sh <public-hostname> <certificate.pem> <private-key.pem> "$PWD"
 ```
 
-Open `http://127.0.0.1:9896/` on the same device and paste the token into the owner-session field. The token is held in page memory only and is cleared on disconnect or page reload. Do not commit `.ulpa-api-token`.
+The installer validates the certificate and private-key pair, creates a private bearer token if one does not already exist, installs the unprivileged systemd service, configures the HTTPS ingress, starts the services, and performs authenticated health checks. The public URL is `https://<public-hostname>/`. See [docs/PRODUCTION.md](docs/PRODUCTION.md) for the exact deployment topology and operational requirements.
 
-The server refuses non-loopback binds. The dashboard shell and static assets are served without the token; all ledger and evidence API routes require the bearer token. The browser receives no provider credentials and has no ledger-write controls.
+For local development only, the service can be run on loopback port 9880 with `ULPA_API_HOST=127.0.0.1` and `ULPA_API_PORT=9880`. That listener is plain HTTP and must never be exposed to a network. The developer services on 9897, 9898, and 9899 are not the production endpoint.
+
+The owner bearer token is stored in `/etc/ulpa/ulpa.env` on production with restricted permissions. It is never embedded in dashboard assets, URLs, localStorage, or cookies. The browser receives no provider credentials and has no ledger-write controls.
 
 ### Dashboard surfaces
 
-- Service and ledger integrity status, with empty ledger reported as `NOT_RUN`.
+- Service and ledger integrity status, with an empty ledger reported as `NOT_RUN`.
 - Verified invocation comparison using the existing five-dimension ULPA verifier.
 - Recent metadata-only invocation records.
 - Explicit provider-adapter, billing-reconciliation, signed-SCAR, and production-certification states.
@@ -90,7 +81,7 @@ The server refuses non-loopback binds. The dashboard shell and static assets are
 
 ### Runtime event ingestion
 
-Trusted serving adapters use `ProviderInvocationRecorder` from `src/ulpa/runtime.py` at the actual provider call boundary. The HTTP append endpoint is an integration boundary for trusted local adapters, not proof that a provider was called. It rejects `VERIFIED` status unless an independent verifier is integrated; successful unauthenticated-to-evidence transitions are never inferred from a hash-chain append.
+Trusted serving adapters use `ProviderInvocationRecorder` from `src/ulpa/runtime.py` at the actual provider call boundary. The HTTP append endpoint is an integration boundary for trusted local adapters, not proof that a provider was called. It rejects `VERIFIED` status unless an independent verifier is integrated; a hash-chain append is not proof of provider evidence or signed SCAR.
 
 ## Provider Verification Adapter Interface v1.0.1
 
