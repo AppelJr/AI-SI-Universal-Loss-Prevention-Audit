@@ -39,7 +39,7 @@ sudo deploy/production/install.sh <production-hostname> <fullchain.pem> <privkey
 
 The installer validates certificate SAN, expiry and key correspondence; installs protected TLS files; creates a dedicated unprivileged `ulpa` account; grants only `CAP_NET_BIND_SERVICE` to bind TCP 443; installs the service; and performs a certificate-verified HTTPS health check. It refuses to overwrite an existing TCP 443 listener.
 
-The installer does not create DNS, issue a certificate, alter firewall rules, or claim that a public health check succeeded from an external network. Certificate renewal must update the deployed certificate files and restart `ulpa.service`; automatic renewal is not configured by this package.
+The installer performs a local, certificate-verified TLS health check only after confirming that systemd is active, TCP 443 is bound to a non-loopback interface, the service runs as the unprivileged `ulpa` account, and `CAP_NET_BIND_SERVICE` is effective in the running process. It does not claim public DNS or external reachability. From a separate network, run `ULPA_PROBE_TOKEN=<token> deploy/production/verify-public.sh <production-hostname>`; this independently resolves public DNS and performs a certificate-validating TLS handshake plus authenticated health request without DNS overrides. The token must be obtained through an approved secret channel and must never be committed or logged. The installer does not create DNS, issue a certificate, or alter firewall rules. Certificate renewal must update the deployed certificate files and restart `ulpa.service`; automatic renewal is not configured by this package.
 
 ## Service operations
 
