@@ -10,7 +10,7 @@ Group=ulpa
 WorkingDirectory=/opt/ulpa/current
 EnvironmentFile=/etc/ulpa/ulpa.env
 Environment=PYTHONPATH=/opt/ulpa/current/src
-ExecStart=/usr/bin/python3 -m ulpa.http_api
+ExecStart=/opt/ulpa/current/.venv/bin/python -m ulpa.http_api
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=15
