@@ -355,10 +355,20 @@ BEGIN
        OR v_auth.amount IS NOT NULL
        OR v_auth.consumed_at IS NOT NULL
        OR v_auth.expires_at <= clock_timestamp()
+       OR v_auth.verified_at > clock_timestamp()
+       OR v_auth.signer_key_id = v_auth.companion_key_id
        OR NOT EXISTS (
          SELECT 1 FROM ulpa_lane.trusted_owner_key k
           WHERE k.key_id = v_auth.signer_key_id
             AND k.owner_identity = v_auth.authorizer_identity
+            AND k.algorithm = 'ML-DSA-87'
+            AND k.active = true
+       )
+       OR NOT EXISTS (
+         SELECT 1 FROM ulpa_lane.trusted_owner_key k
+          WHERE k.key_id = v_auth.companion_key_id
+            AND k.owner_identity = v_auth.authorizer_identity
+            AND k.algorithm = 'Ed25519'
             AND k.active = true
        ) THEN
       RAISE EXCEPTION 'queue release owner authorization missing, expired, consumed, untrusted, or out of scope'

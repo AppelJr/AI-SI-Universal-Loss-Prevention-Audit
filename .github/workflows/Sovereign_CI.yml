@@ -105,9 +105,19 @@ jobs:
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
           printf 'COMMIT=%s\n' "$GITHUB_SHA"
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.14"
       - name: Verify Python runtime
         run: python3 --version
       - name: Python syntax gate
         run: python3 -m compileall -q src tests scripts
+      - name: Install and verify PostgreSQL integration driver
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python -m pip install --disable-pip-version-check -r requirements-lane-isolation.txt
+          python -c "import sys, psycopg; print('python=' + sys.executable); print('psycopg=' + psycopg.__version__)"
       - name: Full ULPA contract suite
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
