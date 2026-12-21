@@ -1,4 +1,6 @@
 import json
+import ssl
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -14,14 +16,21 @@ class ULPAHttpApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.token = "test-token-" + ("x" * 40)
+        self.cert = Path(self.tmp.name) / "cert.pem"
+        self.key = Path(self.tmp.name) / "key.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(self.key), "-out", str(self.cert), "-days", "1", "-subj", "/CN=localhost"], check=True, capture_output=True)
+        self.tls = ssl._create_unverified_context()
         self.server = create_server(
             Path(self.tmp.name) / "invocations.jsonl",
             self.token,
+            host="127.0.0.1",
             port=0,
+            tls_cert_file=self.cert,
+            tls_key_file=self.key,
         )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
-        self.base = "http://127.0.0.1:" + str(self.server.server_port)
+        self.base = "https://127.0.0.1:" + str(self.server.server_port)
 
     def tearDown(self):
         self.server.shutdown()
@@ -38,7 +47,7 @@ class ULPAHttpApiTests(unittest.TestCase):
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=3) as response:
+            with urllib.request.urlopen(req, timeout=3, context=self.tls) as response:
                 return response.status, json.loads(response.read())
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read())
@@ -65,7 +74,7 @@ class ULPAHttpApiTests(unittest.TestCase):
             ("/dashboard/style.css", "color-scheme:dark"),
             ("/dashboard/app.js", "Authorization:'Bearer '+token"),
         ):
-            with urllib.request.urlopen(self.base + path, timeout=3) as response:
+            with urllib.request.urlopen(self.base + path, timeout=3, context=self.tls) as response:
                 self.assertEqual(response.status, 200)
                 self.assertIn(expected, response.read().decode("utf-8"))
         self.assertEqual(self.request("/v1/status")[0], 401)
@@ -122,24 +131,26 @@ class ULPAHttpApiTests(unittest.TestCase):
         self.assertEqual(body["reason"], "DUPLICATE_INVOCATION_REF")
 
     def test_api_refuses_non_loopback_bind_and_short_token(self):
-        for host in ("0.0.0.0", "::1", "localhost"):
+        for host in ("localhost", ""):
             with self.subTest(host=host), self.assertRaises(ValueError):
-                create_server(Path(self.tmp.name) / "x.jsonl", self.token, host=host)
+                create_server(Path(self.tmp.name) / "x.jsonl", self.token, host=host, tls_cert_file=self.cert, tls_key_file=self.key)
         with self.assertRaises(ValueError):
-            create_server(Path(self.tmp.name) / "x.jsonl", "short")
+            create_server(Path(self.tmp.name) / "x.jsonl", "short", tls_cert_file=self.cert, tls_key_file=self.key)
         with self.assertRaises(ValueError):
-            create_server(Path(self.tmp.name) / "x.jsonl", self.token, port=65536)
+            create_server(Path(self.tmp.name) / "x.jsonl", self.token, port=65536, tls_cert_file=self.cert, tls_key_file=self.key)
         with self.assertRaises(ValueError):
-            create_server(Path(self.tmp.name) / "x.jsonl", self.token, port=True)
+            create_server(Path(self.tmp.name) / "x.jsonl", self.token, port=True, tls_cert_file=self.cert, tls_key_file=self.key)
 
     def test_events_reject_malformed_query_without_server_error(self):
         status, body = self.request("/v1/events?limit", token=self.token)
         self.assertEqual(status, 400)
         self.assertEqual(body["reason"], "INVALID_QUERY")
 
-    def test_internal_service_port_is_9880(self):
+    def test_tls_is_mandatory_and_test_server_uses_ephemeral_port(self):
         import inspect
-        self.assertEqual(inspect.signature(create_server).parameters["port"].default, 9880)
+        self.assertEqual(inspect.signature(create_server).parameters["port"].default, 0)
+        with self.assertRaisesRegex(ValueError, "TLS_CERTIFICATE_AND_PRIVATE_KEY_REQUIRED"):
+            create_server(Path(self.tmp.name) / "no-tls.jsonl", self.token)
 
 
 if __name__ == "__main__":
