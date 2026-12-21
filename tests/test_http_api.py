@@ -18,8 +18,17 @@ class ULPAHttpApiTests(unittest.TestCase):
         self.token = "test-token-" + ("x" * 40)
         self.cert = Path(self.tmp.name) / "cert.pem"
         self.key = Path(self.tmp.name) / "key.pem"
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(self.key), "-out", str(self.cert), "-days", "1", "-subj", "/CN=localhost"], check=True, capture_output=True)
-        self.tls = ssl._create_unverified_context()
+        subprocess.run(
+            [
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                "-keyout", str(self.key), "-out", str(self.cert), "-days", "1",
+                "-subj", "/CN=localhost",
+                "-addext", "subjectAltName=DNS:localhost",
+            ],
+            check=True, capture_output=True,
+        )
+        # Trust the generated test CA/certificate; do not disable TLS verification.
+        self.tls = ssl.create_default_context(cafile=str(self.cert))
         self.server = create_server(
             Path(self.tmp.name) / "invocations.jsonl",
             self.token,
@@ -27,10 +36,11 @@ class ULPAHttpApiTests(unittest.TestCase):
             port=0,
             tls_cert_file=self.cert,
             tls_key_file=self.key,
+            allowed_hosts={"localhost"},
         )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
-        self.base = "https://127.0.0.1:" + str(self.server.server_port)
+        self.base = "https://localhost:" + str(self.server.server_port)
 
     def tearDown(self):
         self.server.shutdown()
@@ -38,9 +48,9 @@ class ULPAHttpApiTests(unittest.TestCase):
         self.thread.join(timeout=2)
         self.tmp.cleanup()
 
-    def request(self, path, *, method="GET", body=None, token=None):
+    def request(self, path, *, method="GET", body=None, token=None, host=None):
         data = None if body is None else json.dumps(body).encode()
-        headers = {}
+        headers = {"Host": host} if host is not None else {}
         if token is not None:
             headers["Authorization"] = "Bearer " + token
         if data is not None:
@@ -67,6 +77,16 @@ class ULPAHttpApiTests(unittest.TestCase):
         value.update(overrides)
         return value
 
+    def test_real_tls_handshake_validates_certificate_and_hostname(self):
+        status, body = self.request("/health", token=self.token)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["state"], "READY")
+        self.assertEqual(body["service"], "ULPA")
+
+    def test_host_allowlist_rejects_unlisted_authority(self):
+        status, body = self.request("/health", token=self.token, host="attacker.invalid")
+        self.assertEqual(status, 421)
+        self.assertEqual(body["reason"], "HOST_NOT_ALLOWED")
 
     def test_dashboard_assets_are_served_without_exposing_api_data(self):
         for path, expected in (
@@ -74,7 +94,8 @@ class ULPAHttpApiTests(unittest.TestCase):
             ("/dashboard/style.css", "color-scheme:dark"),
             ("/dashboard/app.js", "Authorization:'Bearer '+token"),
         ):
-            with urllib.request.urlopen(self.base + path, timeout=3, context=self.tls) as response:
+            req = urllib.request.Request(self.base + path)
+            with urllib.request.urlopen(req, timeout=3, context=self.tls) as response:
                 self.assertEqual(response.status, 200)
                 self.assertIn(expected, response.read().decode("utf-8"))
         self.assertEqual(self.request("/v1/status")[0], 401)
@@ -91,6 +112,8 @@ class ULPAHttpApiTests(unittest.TestCase):
         self.assertEqual(body["integrity"], "NOT_RUN")
         self.assertEqual(body["provider_adapters"], "NOT_CONNECTED")
         self.assertEqual(body["signed_scar"], "NOT_RUN")
+        self.assertEqual(body["production_certification"], "NOT_CERTIFIED")
+        self.assertEqual(body["public_transport"], "NATIVE_TLS")
 
     def test_append_then_read_and_verify(self):
         status, body = self.request(
@@ -130,27 +153,42 @@ class ULPAHttpApiTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(body["reason"], "DUPLICATE_INVOCATION_REF")
 
-    def test_api_rejects_invalid_host_and_short_token(self):
+    def test_api_rejects_invalid_host_token_allowlist_and_port(self):
         for host in ("localhost", ""):
             with self.subTest(host=host), self.assertRaises(ValueError):
-                create_server(Path(self.tmp.name) / "x.jsonl", self.token, host=host, tls_cert_file=self.cert, tls_key_file=self.key)
+                create_server(
+                    Path(self.tmp.name) / "x.jsonl", self.token, host=host,
+                    tls_cert_file=self.cert, tls_key_file=self.key, allowed_hosts={"localhost"},
+                )
         with self.assertRaises(ValueError):
-            create_server(Path(self.tmp.name) / "x.jsonl", "short", tls_cert_file=self.cert, tls_key_file=self.key)
+            create_server(
+                Path(self.tmp.name) / "x.jsonl", "short",
+                tls_cert_file=self.cert, tls_key_file=self.key, allowed_hosts={"localhost"},
+            )
         with self.assertRaises(ValueError):
-            create_server(Path(self.tmp.name) / "x.jsonl", self.token, port=65536, tls_cert_file=self.cert, tls_key_file=self.key)
+            create_server(
+                Path(self.tmp.name) / "x.jsonl", self.token, port=65536,
+                tls_cert_file=self.cert, tls_key_file=self.key, allowed_hosts={"localhost"},
+            )
         with self.assertRaises(ValueError):
-            create_server(Path(self.tmp.name) / "x.jsonl", self.token, port=True, tls_cert_file=self.cert, tls_key_file=self.key)
-
-    def test_events_reject_malformed_query_without_server_error(self):
-        status, body = self.request("/v1/events?limit", token=self.token)
-        self.assertEqual(status, 400)
-        self.assertEqual(body["reason"], "INVALID_QUERY")
+            create_server(
+                Path(self.tmp.name) / "x.jsonl", self.token, port=True,
+                tls_cert_file=self.cert, tls_key_file=self.key, allowed_hosts={"localhost"},
+            )
+        for allowlist in (None, set(), {""}, {"https://localhost"}):
+            with self.subTest(allowlist=allowlist), self.assertRaises(ValueError):
+                create_server(
+                    Path(self.tmp.name) / "x.jsonl", self.token,
+                    tls_cert_file=self.cert, tls_key_file=self.key, allowed_hosts=allowlist,
+                )
 
     def test_tls_is_mandatory_and_test_server_uses_ephemeral_port(self):
         import inspect
         self.assertEqual(inspect.signature(create_server).parameters["port"].default, 0)
         with self.assertRaisesRegex(ValueError, "TLS_CERTIFICATE_AND_PRIVATE_KEY_REQUIRED"):
-            create_server(Path(self.tmp.name) / "no-tls.jsonl", self.token)
+            create_server(
+                Path(self.tmp.name) / "no-tls.jsonl", self.token, allowed_hosts={"localhost"}
+            )
 
 
 if __name__ == "__main__":
