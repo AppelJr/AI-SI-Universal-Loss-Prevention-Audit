@@ -319,8 +319,8 @@ def main() -> None:
         parsed_host = ipaddress.ip_address(host)
     except ValueError as exc:
         raise SystemExit("ULPA_API_HOST must be a literal assigned interface IP") from exc
-    if parsed_host.is_loopback or parsed_host.is_unspecified is False and parsed_host.is_multicast:
-        raise SystemExit("Production ULPA requires a non-loopback unicast interface")
+    if parsed_host.version != 4 or parsed_host.is_loopback or parsed_host.is_multicast or (parsed_host.is_reserved and not parsed_host.is_unspecified):
+        raise SystemExit("Production ULPA requires a non-loopback IPv4 unicast interface")
     token = os.environ.get("ULPA_API_TOKEN", "")
     path = os.environ.get("ULPA_LEDGER_PATH", "/var/lib/ulpa/invocations.jsonl")
     cert = os.environ.get("ULPA_TLS_CERT_FILE", "")
