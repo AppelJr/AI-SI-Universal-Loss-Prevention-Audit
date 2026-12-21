@@ -1,12 +1,13 @@
-"""Authenticated loopback API for the canonical ULPA ledger.
+"""Authenticated ULPA API with mandatory native TLS and hostname enforcement.
 
-The production topology is TLS ingress on 443 -> this loopback-only service on
-9880. This process never binds a public interface and never terminates TLS.
-Provider adapters, billing verification, and signed SCAR remain separate gates.
+Production entry point binds the configured non-loopback network interface on
+TCP 443/9443. Test callers may use an ephemeral port, but must still provide
+a certificate, private key, and explicit Host allowlist.
 """
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import os
 import ssl
@@ -20,7 +21,7 @@ from .contracts import AuditEvent, EvidenceStatus
 from .ledger import HashChainLedger, LedgerVerificationError
 
 MAX_BODY = 64 * 1024
-API_VERSION = "ulpa-http/1.2"
+API_VERSION = "ulpa-http/1.3"
 _WRITE_LOCK = threading.RLock()
 _DEFAULT_HOST = "0.0.0.0"
 _DEFAULT_PORT = 443
@@ -30,6 +31,24 @@ def _event_view(entry: dict[str, Any]) -> dict[str, Any]:
     """Return only canonical ULPA fields plus hash-chain linkage."""
     allowed = set(AuditEvent.__dataclass_fields__) | {"prev_hash", "entry_hash"}
     return {key: value for key, value in entry.items() if key in allowed}
+
+
+def _normalize_allowed_hosts(values: set[str] | None) -> frozenset[str]:
+    if not values:
+        raise ValueError("ULPA_ALLOWED_HOSTS_REQUIRED")
+    normalized: set[str] = set()
+    for value in values:
+        if not isinstance(value, str) or not value or value != value.strip():
+            raise ValueError("ULPA_ALLOWED_HOST_INVALID")
+        parsed = urlsplit("//" + value)
+        if not parsed.hostname or parsed.port is not None or parsed.username or parsed.password:
+            raise ValueError("ULPA_ALLOWED_HOST_INVALID")
+        if parsed.hostname != value or any(ch in value for ch in "/?#@"):
+            raise ValueError("ULPA_ALLOWED_HOST_INVALID")
+        normalized.add(parsed.hostname.lower().rstrip("."))
+    if not normalized:
+        raise ValueError("ULPA_ALLOWED_HOSTS_REQUIRED")
+    return frozenset(normalized)
 
 
 def create_server(
@@ -52,6 +71,7 @@ def create_server(
         raise ValueError("ULPA_TLS_CERTIFICATE_AND_PRIVATE_KEY_REQUIRED")
     if not Path(tls_cert_file).is_file() or not Path(tls_key_file).is_file():
         raise ValueError("ULPA_TLS_CERTIFICATE_OR_PRIVATE_KEY_MISSING")
+    host_allowlist = _normalize_allowed_hosts(allowed_hosts)
     tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
     tls_context.options |= ssl.OP_NO_COMPRESSION
@@ -68,7 +88,7 @@ def create_server(
     }
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "ULPA/1.1"
+        server_version = "ULPA/1.3"
         sys_version = ""
 
         def log_message(self, _format: str, *_args: Any) -> None:
@@ -88,10 +108,18 @@ def create_server(
             self.wfile.write(raw)
 
         def _host_allowed(self) -> bool:
-            if not allowed_hosts:
-                return True
-            parsed = urlsplit("//" + self.headers.get("Host", ""))
-            return bool(parsed.hostname and parsed.hostname.lower() in allowed_hosts)
+            raw_host = self.headers.get("Host", "")
+            try:
+                parsed = urlsplit("//" + raw_host)
+                hostname = parsed.hostname
+                # A Host header must contain exactly one host and optional port.
+                if not hostname or parsed.username or parsed.password:
+                    return False
+                if parsed.path or parsed.query or parsed.fragment:
+                    return False
+                return hostname.lower().rstrip(".") in host_allowlist
+            except ValueError:
+                return False
 
         def _request_gate(self) -> bool:
             if not self._host_allowed():
@@ -178,8 +206,8 @@ def create_server(
                             "billing_reconciliation": "NOT_RUN",
                             "signed_scar": "NOT_RUN",
                             "production_certification": "NOT_CERTIFIED",
-                            "public_transport": "TLS_INGRESS_REQUIRED",
-                            "internal_listener": "LOOPBACK_ONLY",
+                            "public_transport": "NATIVE_TLS",
+                            "listener_scope": "CONFIGURED_NETWORK_INTERFACE",
                         })
                     elif route.path == "/v1/ledger":
                         self._json(200, state)
@@ -270,7 +298,11 @@ def create_server(
             self._json(405, {"state": "DENY", "reason": "METHOD_NOT_ALLOWED"})
 
     server = ThreadingHTTPServer((host, port), Handler)
-    server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+    try:
+        server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+    except BaseException:
+        server.server_close()
+        raise
     return server
 
 
@@ -281,8 +313,14 @@ def main() -> None:
         port = int(raw_port)
     except ValueError as exc:
         raise SystemExit("ULPA_API_PORT must be an integer") from exc
-    if host in {"127.0.0.1", "::1", "localhost"} or port not in {443, 9443}:
-        raise SystemExit("Production ULPA requires a network interface and port 443 or 9443")
+    if port not in {443, 9443}:
+        raise SystemExit("Production ULPA requires TCP 443 or explicitly configured 9443")
+    try:
+        parsed_host = ipaddress.ip_address(host)
+    except ValueError as exc:
+        raise SystemExit("ULPA_API_HOST must be a literal assigned interface IP") from exc
+    if parsed_host.is_loopback or parsed_host.is_unspecified is False and parsed_host.is_multicast:
+        raise SystemExit("Production ULPA requires a non-loopback unicast interface")
     token = os.environ.get("ULPA_API_TOKEN", "")
     path = os.environ.get("ULPA_LEDGER_PATH", "/var/lib/ulpa/invocations.jsonl")
     cert = os.environ.get("ULPA_TLS_CERT_FILE", "")
