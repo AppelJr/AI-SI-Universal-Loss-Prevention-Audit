@@ -9,7 +9,7 @@ The repository ledger and the separately captured iSH device-signing evidence ar
 
 | Evidence surface | Algorithm / mechanism | Current status | What it establishes |
 |---|---|---|---|
-| ULPA application ledger (`src/ulpa/ledger.py`) | SHA-256 append-only JSONL hash chain | Implemented; integrity is locally verifiable when a ledger exists | Ledger continuity and tamper detection relative to the retained chain; not signer identity or provider origin |
+| ULPA application ledger (`src/ulpa/ledger.py`) | BLAKE3 for new entries; explicit SHA-256 verification for historical entries | Implementation committed; runtime verification NOT_RUN | Ledger continuity relative to the retained chain; not signer identity or provider origin |
 | Device-side SCAR event (`scar-event.json`) | OpenSSH Ed25519, namespace `scar` | Signature verification and tamper rejection are evidenced in the supplied iSH transcript | Authenticity/integrity of that specific signed event under the listed trusted signer |
 | Device attribution receipt and final-seal artifacts | Ed25519 / SHA3-512 artifact digests | Reported verified by the owner; the supplied final-seal excerpt includes digests and final status but not the verifier success line | Evidence limited to those named device artifacts; not proof of ULPA runtime integration |
 | ULPA-to-GateOne signed SCAR adapter (`src/ulpa/attestation.py`, `src/ulpa/runtime.py`) | Sink contract plus independent verifier callback | Integration boundary implemented; live durable sink and independent production verifier NOT_RUN / NOT_VERIFIED | No claim that production ULPA invocations currently reach a persistent, owner-rooted signed SCAR ledger |
@@ -24,7 +24,7 @@ ULPA identifies and reduces operational loss in AI/software-intelligence workflo
 - Correlate calls with opaque `invocation_ref` and `question_ref` values.
 - Preserve unknowns as unknowns: null is not zero; estimates are not verified measurements.
 - Reconcile evidence at the same granularity as each claim.
-- Record metadata-only events in an append-only SHA-256 hash chain.
+- Record metadata-only events in an append-only BLAKE3 hash chain; retain explicit SHA-256 verification for historical records.
 - Separate provider verification, ledger integrity, and authorization.
 
 ## Loss categories
@@ -49,7 +49,7 @@ The event contract is allowlist-based and rejects unknown/content-bearing fields
 - `src/ulpa/ledger.py`: append-only JSONL hash-chain ledger.
 - `src/ulpa/diamond.py`: fail-closed identity, temporal, context, provenance, and authority gate for invocation-level claims.
 - `src/ulpa/pricing.py`: exact-model input/output list-price calculator; estimates remain separate from billed costs.
-- `src/ulpa/provider.py`: **Provider Verification Adapter Interface v1.0.1** (read-only; no concrete provider connected).
+- `src/ulpa/provider.py`: **Provider Verification Adapter Interface v1.0.1** (read-only evidence contract).\n- `src/ulpa/adapters.py`: synchronous provider-call wrappers for OpenAI, Anthropic, and xAI usage metadata; response usage remains PENDING until independently verified.
 - `tests/test_provider_adapter.py`: common acceptance-test skeleton for the adapter contract.
 - `tests/`: standard-library tests.
 
@@ -146,7 +146,7 @@ Work is isolated on feature branches. No merge to `main` or deployment is perfor
 
 `src/ulpa/runtime.py` provides `ProviderInvocationRecorder` for synchronous and asynchronous serving adapters. It assigns one unique invocation reference per actual provider call, requires an opaque question reference, records success/failure metadata to the append-only ledger, and fails closed if the audit append fails. A VERIFIED event is downgraded to UNVERIFIABLE/QUARANTINE unless an independent evidence verifier returns true.
 
-The hook is a runtime integration boundary; it is not a claim that a live provider-serving router is connected. See [INTEGRATION-REVIEW.md](INTEGRATION-REVIEW.md) for the source-repository mapping, excluded workflows, and production blockers.
+The hook and provider wrappers are runtime integration boundaries; they are not a claim that a live provider-serving router is connected. The caller must wrap each actual SDK call with `invoke_provider` or `invoke_provider_async`; no provider-serving router is connected in this repository. See [INTEGRATION-REVIEW.md](INTEGRATION-REVIEW.md) for the source-repository mapping, excluded workflows, and production blockers.
 
 
 ## Device SCAR Evidence Update — 2026-12-15
