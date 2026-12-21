@@ -28,6 +28,9 @@ KEY=$(realpath "$KEY_INPUT")
   echo "Source tree is not a complete ULPA package." >&2; exit 66;
 }
 [[ -r "$CERT" && -r "$KEY" ]] || { echo "TLS certificate/private key must be readable." >&2; exit 66; }
+[[ "$CERT" =~ ^/[A-Za-z0-9_./+-]+$ && "$KEY" =~ ^/[A-Za-z0-9_./+-]+$ ]] || {
+  echo "TLS file paths contain characters unsafe for Nginx configuration." >&2; exit 65;
+}
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || {
   echo "Python 3.11 or later is required." >&2; exit 69;
 }
@@ -50,13 +53,24 @@ chown -R ulpa:ulpa /var/lib/ulpa
 chmod 0750 /var/lib/ulpa
 
 ENV_FILE=/etc/ulpa/ulpa.env
-if [[ ! -s "$ENV_FILE" ]] || ! grep -q '^ULPA_API_TOKEN=' "$ENV_FILE"; then
-  TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
-  printf 'ULPA_API_HOST=127.0.0.1\nULPA_API_PORT=9880\nULPA_LEDGER_PATH=/var/lib/ulpa/invocations.jsonl\nULPA_API_TOKEN=%s\n' "$TOKEN" > "$ENV_FILE"
-  unset TOKEN
+TOKEN=""
+if [[ -s "$ENV_FILE" ]]; then
+  TOKEN=$(sed -n 's/^ULPA_API_TOKEN=//p' "$ENV_FILE")
 fi
-chown root:ulpa "$ENV_FILE"
-chmod 0640 "$ENV_FILE"
+if [[ -z "$TOKEN" ]]; then
+  TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')
+fi
+python3 - "$TOKEN" <<'PY'
+import sys
+token = sys.argv[1]
+if len(token.encode("utf-8")) < 32 or not token.isascii() or not all(c.isalnum() or c in "_-" for c in token):
+    raise SystemExit("Existing ULPA_API_TOKEN is malformed or shorter than 32 bytes.")
+PY
+ENV_TMP=$(mktemp)
+printf 'ULPA_API_HOST=127.0.0.1\nULPA_API_PORT=9880\nULPA_LEDGER_PATH=/var/lib/ulpa/invocations.jsonl\nULPA_API_TOKEN=%s\n' "$TOKEN" > "$ENV_TMP"
+unset TOKEN
+install -o root -g ulpa -m 0640 "$ENV_TMP" "$ENV_FILE"
+rm -f "$ENV_TMP"
 
 ln -sfn "$RELEASE" /opt/ulpa/current
 install -m 0644 "$SOURCE_DIR/deploy/production/ulpa.service" /etc/systemd/system/ulpa.service
@@ -107,6 +121,10 @@ install -m 0644 "$NGINX_TMP" /etc/nginx/sites-available/ulpa.conf
 rm -f "$NGINX_TMP"
 ln -sfn /etc/nginx/sites-available/ulpa.conf /etc/nginx/sites-enabled/ulpa.conf
 
+if ! nginx -T 2>&1 | grep -Fq "/etc/nginx/sites-enabled/"; then
+  echo "Nginx does not load sites-enabled; refusing to claim production ingress." >&2
+  exit 69
+fi
 systemctl daemon-reload
 nginx -t
 systemctl enable --now ulpa.service
