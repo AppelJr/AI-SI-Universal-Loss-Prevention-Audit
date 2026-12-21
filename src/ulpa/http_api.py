@@ -62,7 +62,7 @@ def create_server(
 ) -> ThreadingHTTPServer:
     if not isinstance(host, str) or not host or host == "localhost":
         raise ValueError("ULPA_API_HOST_INVALID")
-    if isinstance(port, bool) or not isinstance(port, int) or (port != 0 and not 1 <= port <= 65535):
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         raise ValueError("ULPA_API_PORT_OUT_OF_RANGE")
     if not isinstance(token, str) or len(token.encode("utf-8")) < 32:
         raise ValueError("ULPA_API_TOKEN_MUST_BE_AT_LEAST_32_BYTES")
