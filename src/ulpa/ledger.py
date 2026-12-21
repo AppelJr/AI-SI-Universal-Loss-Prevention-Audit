@@ -81,7 +81,7 @@ class HashChainLedger:
         try:
             with self.path.open("rb") as stream:
                 for number, raw in enumerate(stream, 1):
-                    if not raw.endswith(b"\\n"):
+                    if not raw.endswith(b"\n"):
                         errors.append(f"line {number}: incomplete trailing record")
                         break
                     try:
