@@ -4,7 +4,7 @@ The dashboard is served by the canonical ULPA API and reads the same append-only
 
 ## Production access
 
-The production ULPA service terminates TLS itself on the configured network interface at TCP 443. It loads the configured certificate chain and private key. No loopback HTTP proxy, public port 9880, or plaintext application listener is used. See [PRODUCTION.md](PRODUCTION.md).
+The production ULPA service terminates TLS itself on the configured network interface at TCP 443. It loads the configured certificate chain and private key. No loopback HTTP proxy, public port 9880, or plaintext application listener is used. The installer performs live local service checks; public DNS and external TLS remain unverified until [verify-public.sh](../deploy/production/verify-public.sh) succeeds from a separate network. See [PRODUCTION.md](PRODUCTION.md).
 
 Developer services on 9897, 9898, and 9899 remain separate from the ULPA production endpoint.
 
