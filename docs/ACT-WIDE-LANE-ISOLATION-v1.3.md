@@ -13,6 +13,7 @@ Apply these migrations in numeric order, each as one PostgreSQL transaction:
 1. `migrations/001_lane_isolation_base.sql`
 2. `migrations/002_lane_identity_enforcement.sql`
 3. `migrations/003_retry_handoff_containment.sql`
+4. `migrations/004_verified_owner_authorization.sql`
 
 Migration 002 first copies legacy usage-draw rows whose identity differs from the operation or meter into `usage_draw_quarantine`, emits a `LEGACY_USAGE_DRAW_QUARANTINED` SCAR event, and removes those rows from the active draw table. It then adds the composite constraints. The PostgreSQL integration test writes a mismatched legacy draw before migration 002, applies the migration, and proves the old draw is quarantined and a new mismatched draw is rejected.
 
@@ -35,13 +36,13 @@ If draw insertion or SCAR insertion fails, PostgreSQL rolls back the meter incre
 
 Cold-start grant floors are independent and non-convertible: 100 tokens or 10 compute-seconds. These are minimum meter grants, not a conversion ratio or a cross-unit balance.
 
-A normal provider handoff does not copy residual allowance. The destination provider needs its own active meter and grant. `transfer_allowance` is the explicit same-account, same-lane, same-unit transfer path; it debits the source grant, credits the destination grant, and records the authorization reference and SCAR event transactionally. The transfer function validates that a non-empty authorization reference is supplied, but it does not cryptographically validate the referenced owner decision. The integration caller must only invoke it after the governing owner/policy authorization has been independently validated.
+A normal provider handoff does not copy residual allowance. The destination provider needs its own active meter and grant. `transfer_allowance` is the explicit same-account, same-lane, same-unit transfer path; it debits the source grant, credits the destination grant, and records the authorization reference and SCAR event transactionally. The original text-reference transfer and queue-release entry points are revoked from the application role by migration 004. The replacement entry points require a single-use, unexpired, exact-scope ACCEPT registered in `verified_owner_authorization`. The trusted key registry must contain both an active ML-DSA-87 primary key and an active Ed25519 companion key for the same owner identity. The database enforces scope, key identity/algorithm, expiry, replay prevention, and atomic consumption. It does not itself perform signature verification: only the separately provisioned `ulpa_owner_verifier` principal may insert verified authorization rows, and that verifier must validate both signatures against the trusted keys before insertion. If the verifier role, trusted keys, or verified authorization row is absent, the operation fails closed.
 
 ## Retry and containment
 
 `schedule_retry` changes only attempt count, state, and retry timestamp. It preserves operation identity. A supplied Retry-After timestamp is honored; when absent, the function uses a thirty-second fallback. `max_attempts` bounds retries.
 
-When a scheduler detects a cross-lane attempt, it must call `report_cross_lane_attempt` with the operation, attempted meter, unique incident key, and metadata-only evidence. The database suspends the operation's pinned meter, writes a SEV1 SCAR event, and inserts one idempotent alert-outbox row. The outbox is a durable delivery handoff; an independent owner-notification dispatcher and delivery receipt are not implemented by these migrations. Queue release requires an authorization reference and the operation's original active meter. As with transfer authorization, the procedure checks for a reference but does not itself validate an external signature or owner identity.
+When a scheduler detects a cross-lane attempt, it must call `report_cross_lane_attempt` with the operation, attempted meter, unique incident key, and metadata-only evidence. The database suspends the operation's pinned meter, writes a SEV1 SCAR event, and inserts one idempotent alert-outbox row. The outbox is a durable delivery handoff; an independent owner-notification dispatcher and delivery receipt are not implemented by these migrations. Queue release requires the same verified single-use owner authorization contract, scoped to the exact operation, account, lane, provider, and unit. A reference string alone is never sufficient.
 
 ## Verification
 
@@ -67,3 +68,18 @@ ULPA_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/ulpa_test \
 ```
 
 The GitHub Actions test job provisions PostgreSQL 16 and runs the complete suite. A committed migration or a passing unit suite alone is not production certification. Scheduler wiring, cryptographic owner-authorization verification for transfer/release, and actual independent owner-alert delivery remain separate integration gates.
+
+
+## Owner authorization and SCAR system-event provenance (migration 004)
+
+Migration 004 is mandatory. Do not admit application traffic after 003 and before 004.
+
+- Provider allowance transfer and queue release consume a verified, unexpired, single-use owner ACCEPT whose scope exactly matches the requested action.
+- The trusted key registry requires an ML-DSA-87 primary key and an Ed25519 companion key bound to the same configured owner identity.
+- The external verifier must validate both detached signatures and provenance before inserting the authorization record using the separately provisioned `ulpa_owner_verifier` database role. The migration does not claim to implement or execute that cryptographic verifier.
+- The `ulpa_owner_admin` role provisions trusted public-key identities. No key, identity, allocation, or authorization is seeded by migration.
+- The application role cannot write the trusted-key or authorization tables and cannot call the legacy text-reference authorization functions.
+- Authorization consumption and the corresponding transfer/release occur in one database transaction. Replays, expired decisions, inactive keys, mismatched scopes, or absent verifier provisioning fail closed.
+- SCAR events now distinguish a real provider operation (`operation_id`) from a system-originated event (`system_event_id`). No all-zero synthetic operation UUID is valid provenance.
+- Creator identity, authorizer identity, and provenance reference remain separate fields.
+
