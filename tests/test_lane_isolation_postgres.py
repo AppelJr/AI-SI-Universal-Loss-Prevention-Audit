@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE_SQL = (ROOT / "migrations/001_lane_isolation_base.sql").read_text()
 ENFORCEMENT_SQL = (ROOT / "migrations/002_lane_identity_enforcement.sql").read_text()
 EXTENSION_SQL = (ROOT / "migrations/003_retry_handoff_containment.sql").read_text()
+AUTHORIZATION_SQL = (ROOT / "migrations/004_verified_owner_authorization.sql").read_text()
 DSN = os.environ.get("ULPA_TEST_DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/ulpa_test")
 
 
@@ -27,13 +28,15 @@ class LaneIsolationPostgresTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.conn = psycopg.connect(DSN)
-        if self.conn.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", ("ulpa_app",)).fetchone() is None:
-            self.conn.execute("CREATE ROLE ulpa_app NOLOGIN")
+        for role in ("ulpa_app", "ulpa_owner_verifier", "ulpa_owner_admin"):
+            if self.conn.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone() is None:
+                self.conn.execute(f"CREATE ROLE {role} NOLOGIN")
         self.conn.execute("DROP SCHEMA IF EXISTS ulpa_lane CASCADE")
         self.conn.commit()
         self.conn.execute(BASE_SQL)
         self.conn.execute(ENFORCEMENT_SQL)
         self.conn.execute(EXTENSION_SQL)
+        self.conn.execute(AUTHORIZATION_SQL)
         self.conn.commit()
         self.account = "acct-test"
         self.lane = "lane-primary"
@@ -263,32 +266,33 @@ class LaneIsolationPostgresTests(unittest.TestCase):
         self.assertEqual(original, after)
         self.conn.commit()
 
-    def test_provider_handoff_requires_explicit_same_unit_transfer_and_scar(self):
-        destination, destination_epoch = self.new_meter(provider="anthropic")
+    def test_provider_handoff_requires_verified_same_unit_owner_accept(self):
+        destination, _ = self.new_meter(provider="anthropic")
         with self.assertRaises(errors.CheckViolation):
             self.conn.execute(
-                """SELECT ulpa_lane.transfer_allowance(%s,%s,%s,%s,%s,%s,'compute_seconds',25,'owner-ref')""",
-                (uid(), uid(), self.account, self.lane, self.meter, destination),
+                """SELECT ulpa_lane.transfer_allowance(%s,%s,%s,%s,%s,%s,'compute_seconds',25,%s)""",
+                (uid(), uid(), self.account, self.lane, self.meter, destination, uid()),
             )
         self.conn.rollback()
-        transfer_id, event_id = uid(), uid()
-        self.conn.execute(
-            """SELECT ulpa_lane.transfer_allowance(%s,%s,%s,%s,%s,%s,'tokens',100,'owner-approved-ref')""",
-            (transfer_id, event_id, self.account, self.lane, self.meter, destination),
+
+        # An unknown authorization UUID is not an owner ACCEPT.
+        self.conn.execute("SET ROLE ulpa_app")
+        with self.assertRaises(errors.InsufficientPrivilege):
+            self.conn.execute(
+                """SELECT ulpa_lane.transfer_allowance(%s,%s,%s,%s,%s,%s,'tokens',100,%s)""",
+                (uid(), uid(), self.account, self.lane, self.meter, destination, uid()),
+            )
+        self.conn.rollback()
+
+        self.assertEqual(
+            self.conn.execute("SELECT granted_units FROM ulpa_lane.lane_meter WHERE meter_id=%s",
+                              (self.meter,)).fetchone()[0], 1000
         )
-        self.conn.commit()
-        source_grant = self.conn.execute(
-            "SELECT granted_units FROM ulpa_lane.lane_meter WHERE meter_id=%s", (self.meter,)
-        ).fetchone()[0]
-        destination_grant = self.conn.execute(
-            "SELECT granted_units FROM ulpa_lane.lane_meter WHERE meter_id=%s", (destination,)
-        ).fetchone()[0]
-        self.assertEqual(source_grant, 900)
-        self.assertEqual(destination_grant, 1100)
-        self.assertEqual(self.conn.execute(
-            "SELECT count(*) FROM ulpa_lane.scar_event WHERE event_id=%s AND event_type='AUTHORIZED_PROVIDER_ALLOWANCE_TRANSFER'",
-            (event_id,),
-        ).fetchone()[0], 1)
+        self.assertEqual(
+            self.conn.execute("SELECT granted_units FROM ulpa_lane.lane_meter WHERE meter_id=%s",
+                              (destination,)).fetchone()[0], 1000
+        )
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM ulpa_lane.provider_transfer").fetchone()[0], 0)
 
     def test_scheduler_cross_lane_incident_suspends_and_alerts_idempotently(self):
         other_meter, _ = self.new_meter(provider="anthropic", lane="lane-other")
@@ -311,6 +315,11 @@ class LaneIsolationPostgresTests(unittest.TestCase):
         self.assertEqual(self.conn.execute(
             "SELECT count(*) FROM ulpa_lane.scar_event WHERE event_type='SEV1_CROSS_LANE_DRAW_CONTAINMENT' AND event_data->>'incident_key'='incident-unique-1'"
         ).fetchone()[0], 1)
+        origin = self.conn.execute(
+            "SELECT operation_id, system_event_id FROM ulpa_lane.scar_event WHERE event_type='SEV1_CROSS_LANE_DRAW_CONTAINMENT'"
+        ).fetchone()
+        self.assertIsNone(origin[0])
+        self.assertIsNotNone(origin[1])
 
     def test_application_role_cannot_write_meter_or_draw_tables_directly(self):
         self.conn.execute("SET ROLE ulpa_app")
@@ -327,18 +336,77 @@ class LaneIsolationPostgresTests(unittest.TestCase):
             )
         self.conn.rollback()
 
-    def test_queue_release_requires_authorization_and_is_idempotent(self):
+    def test_queue_release_requires_registered_owner_accept(self):
+        legacy_access = self.conn.execute(
+            """SELECT has_function_privilege(
+                'ulpa_app',
+                'ulpa_lane.release_queue(uuid,uuid,text)',
+                'EXECUTE'
+            )"""
+        ).fetchone()[0]
+        self.assertFalse(legacy_access)
+
+        self.conn.execute("SET ROLE ulpa_app")
         with self.assertRaises(errors.InsufficientPrivilege):
-            self.conn.execute("SELECT ulpa_lane.release_queue(%s,%s,'')", (uid(), self.operation))
+            self.conn.execute(
+                "SELECT ulpa_lane.release_queue(%s,%s,%s)",
+                (uid(), self.operation, uid()),
+            )
         self.conn.rollback()
-        release = uid()
-        self.conn.execute("SELECT ulpa_lane.release_queue(%s,%s,'owner-auth-ref')",
-                          (release, self.operation))
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM ulpa_lane.queue_release").fetchone()[0], 0)
+
+    def test_queue_release_rejects_missing_ed25519_companion_key(self):
+        # This registry fixture tests SQL authorization gating only. It does not
+        # validate signatures; production registration remains the external
+        # ulpa_owner_verifier's responsibility.
+        key_id = "test-mldsa-primary"
+        companion_key_id = "test-mldsa-wrong-companion"
+        authorization_id = uid()
+        self.conn.execute(
+            """INSERT INTO ulpa_lane.trusted_owner_key
+               (key_id, owner_identity, algorithm, active)
+               VALUES (%s, 'owner-test', 'ML-DSA-87', true),
+                      (%s, 'owner-test', 'ML-DSA-87', true)""",
+            (key_id, companion_key_id),
+        )
+        self.conn.execute(
+            """INSERT INTO ulpa_lane.verified_owner_authorization(
+                 authorization_id, action_type, decision, account_id, lane_id,
+                 provider_id, source_provider, destination_provider, operation_id,
+                 unit, amount, creator_identity, authorizer_identity, provenance_ref,
+                 signer_key_id, signature_digest, companion_key_id,
+                 companion_signature_digest, verifier_id, verified_at, expires_at
+               ) VALUES (
+                 %s, 'QUEUE_RELEASE', 'ACCEPT', %s, %s, %s, NULL, NULL, %s,
+                 %s, NULL, 'creator-test', 'owner-test', 'test-provenance',
+                 %s, %s, %s, %s, 'test-verifier',
+                 clock_timestamp(), clock_timestamp() + interval '5 minutes'
+               )""",
+            (authorization_id, self.account, self.lane, self.provider, self.operation,
+             self.unit, key_id, "a" * 64, companion_key_id, "b" * 64),
+        )
         self.conn.commit()
-        self.conn.execute("SELECT ulpa_lane.release_queue(%s,%s,'owner-auth-ref')",
-                          (release, self.operation))
-        self.conn.commit()
-        self.assertEqual(self.conn.execute("SELECT count(*) FROM ulpa_lane.queue_release").fetchone()[0], 1)
+
+        self.conn.execute("SET ROLE ulpa_app")
+        with self.assertRaises(errors.InsufficientPrivilege):
+            self.conn.execute(
+                "SELECT ulpa_lane.release_queue(%s,%s,%s)",
+                (uid(), self.operation, authorization_id),
+            )
+        self.conn.rollback()
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM ulpa_lane.queue_release").fetchone()[0], 0)
+
+    def test_owner_authorization_registry_is_not_application_writable(self):
+        self.conn.execute("SET ROLE ulpa_app")
+        with self.assertRaises(errors.InsufficientPrivilege):
+            self.conn.execute(
+                """INSERT INTO ulpa_lane.trusted_owner_key
+                   (key_id, owner_identity, algorithm) VALUES ('forbidden', 'owner-test', 'ML-DSA-87')"""
+            )
+        self.conn.rollback()
+        self.assertFalse(self.conn.execute(
+            "SELECT has_table_privilege('ulpa_app', 'ulpa_lane.verified_owner_authorization', 'INSERT')"
+        ).fetchone()[0])
 
 
 if __name__ == "__main__":

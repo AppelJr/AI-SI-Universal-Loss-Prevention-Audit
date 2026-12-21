@@ -123,7 +123,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          python -m pip install --disable-pip-version-check "psycopg[binary]>=3.2,<4"
+          python -m pip install --disable-pip-version-check -r requirements-lane-isolation.txt
           python -c "import sys, psycopg; print('python=' + sys.executable); print('psycopg=' + psycopg.__version__)"
       - name: Run complete unit and PostgreSQL integration suite
         shell: bash

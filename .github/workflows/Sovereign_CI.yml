@@ -89,6 +89,22 @@ jobs:
     needs: runner-route
     runs-on: ${{ fromJSON(needs['runner-route'].outputs.runs_on) }}
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ulpa_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ulpa_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      ULPA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ulpa_test
     steps:
       - name: Fetch exact SHA-256 revision without workspace cleanup
         env:
@@ -105,9 +121,19 @@ jobs:
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse --show-object-format)" = "sha256"
           test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
           printf 'COMMIT=%s\n' "$GITHUB_SHA"
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.14"
       - name: Verify Python runtime
         run: python3 --version
       - name: Python syntax gate
         run: python3 -m compileall -q src tests scripts
+      - name: Install and verify PostgreSQL integration driver
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python -m pip install --disable-pip-version-check -r requirements-lane-isolation.txt
+          python -c "import sys, psycopg; print('python=' + sys.executable); print('psycopg=' + psycopg.__version__)"
       - name: Full ULPA contract suite
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
