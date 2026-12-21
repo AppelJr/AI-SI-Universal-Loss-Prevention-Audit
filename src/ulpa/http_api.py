@@ -1,8 +1,8 @@
 """Authenticated loopback API for the canonical ULPA ledger.
 
-This is an operational read/append boundary, not a provider adapter, billing
-verifier, or signed-SCAR implementation. VERIFIED evidence is rejected until
-an independently configured verifier is part of the invocation path.
+The production topology is TLS ingress on 443 -> this loopback-only service on
+9880. This process never binds a public interface and never terminates TLS.
+Provider adapters, billing verification, and signed SCAR remain separate gates.
 """
 from __future__ import annotations
 
@@ -13,14 +13,16 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from .contracts import AuditEvent, EvidenceStatus
 from .ledger import HashChainLedger, LedgerVerificationError
 
 MAX_BODY = 64 * 1024
-API_VERSION = "ulpa-http/1.0"
+API_VERSION = "ulpa-http/1.1"
 _WRITE_LOCK = threading.RLock()
+_LOOPBACK_HOST = "127.0.0.1"
+_DEFAULT_PORT = 9880
 
 
 def _event_view(entry: dict[str, Any]) -> dict[str, Any]:
@@ -33,13 +35,17 @@ def create_server(
     ledger_path: str | os.PathLike[str],
     token: str,
     *,
-    host: str = "127.0.0.1",
-    port: int = 9896,
+    host: str = _LOOPBACK_HOST,
+    port: int = _DEFAULT_PORT,
 ) -> ThreadingHTTPServer:
-    if host not in {"127.0.0.1", "::1", "localhost"}:
+    if host != _LOOPBACK_HOST:
         raise ValueError("ULPA_API_LOOPBACK_BIND_REQUIRED")
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        if port != 0:
+            raise ValueError("ULPA_API_PORT_OUT_OF_RANGE")
     if not isinstance(token, str) or len(token.encode("utf-8")) < 32:
         raise ValueError("ULPA_API_TOKEN_MUST_BE_AT_LEAST_32_BYTES")
+
     ledger = HashChainLedger(ledger_path)
     dashboard_root = Path(__file__).resolve().parent / "dashboard"
     dashboard_assets = {
@@ -51,7 +57,7 @@ def create_server(
     }
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = "ULPAReadAppend/1.0"
+        server_version = "ULPA/1.1"
         sys_version = ""
 
         def log_message(self, _format: str, *_args: Any) -> None:
@@ -65,13 +71,14 @@ def create_server(
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
             self.wfile.write(raw)
 
         def _authorized(self) -> bool:
             supplied = self.headers.get("Authorization", "")
             expected = "Bearer " + token
-            return hmac.compare_digest(supplied.encode(), expected.encode())
+            return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
         def _state(self) -> dict[str, Any]:
             result = ledger.verify()
@@ -144,6 +151,8 @@ def create_server(
                             "billing_reconciliation": "NOT_RUN",
                             "signed_scar": "NOT_RUN",
                             "production_certification": "NOT_CERTIFIED",
+                            "public_transport": "TLS_INGRESS_REQUIRED",
+                            "internal_listener": "LOOPBACK_ONLY",
                         })
                     elif route.path == "/v1/ledger":
                         self._json(200, state)
@@ -151,14 +160,19 @@ def create_server(
                         comparison = ledger.verified_model_comparison()
                         self._json(200, {
                             "state": "VERIFIED_RECORDS_ONLY",
-                            "verified_invocations": sum(row.get("verified_invocations", 0) for row in comparison.get("models", [])),
+                            "verified_invocations": sum(
+                                row.get("verified_invocations", 0)
+                                for row in comparison.get("models", [])
+                            ),
                             "excluded_events": comparison.get("excluded_events", 0),
                             "excluded_by_dimension": comparison.get("excluded_by_dimension", {}),
                             "models": comparison.get("models", []),
                         })
                     elif route.path == "/v1/events":
-                        from urllib.parse import parse_qs
                         query = parse_qs(route.query, strict_parsing=True)
+                        if set(query) - {"limit"} or len(query.get("limit", [])) > 1:
+                            self._json(400, {"state": "DENY", "reason": "INVALID_QUERY"})
+                            return
                         raw_limit = query.get("limit", ["50"])[0]
                         if not raw_limit.isdigit():
                             self._json(400, {"state": "DENY", "reason": "INVALID_LIMIT"})
@@ -172,6 +186,8 @@ def create_server(
                         })
                     else:
                         self._json(404, {"state": "NOT_FOUND"})
+            except ValueError:
+                self._json(400, {"state": "DENY", "reason": "INVALID_QUERY"})
             except (LedgerVerificationError, OSError):
                 self._json(503, {"state": "QUARANTINE", "reason": "LEDGER_INTEGRITY_UNAVAILABLE"})
 
@@ -179,7 +195,7 @@ def create_server(
             if not self._authorized():
                 self._json(401, {"state": "DENY", "reason": "AUTH_REQUIRED"})
                 return
-            if urlsplit(self.path).path != "/v1/invocations":
+            if urlsplit(self.path).path != "/v1/invocations" or urlsplit(self.path).query:
                 self._json(404, {"state": "NOT_FOUND"})
                 return
             length = self.headers.get("Content-Length", "")
@@ -224,16 +240,24 @@ def create_server(
         def do_DELETE(self) -> None:
             self._json(405, {"state": "DENY", "reason": "METHOD_NOT_ALLOWED"})
 
-    return ThreadingHTTPServer((host, port), Handler)
+    return ThreadingHTTPServer((_LOOPBACK_HOST, port), Handler)
 
 
 def main() -> None:
-    host = os.environ.get("ULPA_API_HOST", "127.0.0.1")
-    port = int(os.environ.get("ULPA_API_PORT", "9896"))
+    # OPENAI_PROJECT_KEY belongs exclusively to provider authentication. It is
+    # never read here, never used as a bind address, and never logged.
+    host = os.environ.get("ULPA_API_HOST", _LOOPBACK_HOST)
+    if host != _LOOPBACK_HOST:
+        raise SystemExit("ULPA_API_HOST must be 127.0.0.1; expose traffic through TLS ingress")
+    raw_port = os.environ.get("ULPA_API_PORT", str(_DEFAULT_PORT))
+    try:
+        port = int(raw_port)
+    except ValueError as exc:
+        raise SystemExit("ULPA_API_PORT must be an integer") from exc
     token = os.environ.get("ULPA_API_TOKEN", "")
     path = os.environ.get("ULPA_LEDGER_PATH", "data/ulpa/invocations.jsonl")
     server = create_server(path, token, host=host, port=port)
-    print(f"ULPA API listening on {host}:{port}; ledger={Path(path).name}; provider adapters NOT_CONNECTED")
+    print(f"ULPA internal API listening on {host}:{port}; ledger={Path(path).name}; public TLS ingress required")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
