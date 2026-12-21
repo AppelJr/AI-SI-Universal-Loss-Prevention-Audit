@@ -4,40 +4,26 @@ The dashboard is served by the canonical ULPA API and reads the same append-only
 
 ## Production access
 
-Use the production deployment in [PRODUCTION.md](PRODUCTION.md). The public application endpoint is HTTPS on TCP 443. Nginx terminates TLS and proxies to the ULPA API on `127.0.0.1:9880`. TCP 80 only redirects to HTTPS. The ULPA process refuses non-loopback binds.
+The production ULPA service terminates TLS itself on the configured network interface at TCP 443. It loads the configured certificate chain and private key. No loopback HTTP proxy, public port 9880, or plaintext application listener is used. See [PRODUCTION.md](PRODUCTION.md).
 
-Do not publish the development services on 9897, 9898, or 9899. They remain separate and are not the ULPA production endpoint.
+Developer services on 9897, 9898, and 9899 remain separate from the ULPA production endpoint.
 
 ## Local development
 
-Python 3.11+ is required. For isolated development, run the API on loopback only:
-
-```sh
-export ULPA_API_HOST=127.0.0.1
-export ULPA_API_PORT=9880
-export ULPA_LEDGER_PATH="$PWD/data/ulpa/invocations.jsonl"
-export ULPA_API_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
-PYTHONPATH=src python3 -m ulpa.http_api
-```
-
-The local development listener is plain HTTP and must not be exposed to a network. It is not a production deployment and does not provide a public URL.
+For isolated development, use the Python test harness with a temporary test certificate/key pair and an ephemeral loopback port. The production entry point requires explicit TLS certificate/key files, a hostname allowlist, and TCP 443 or 9443. There is no plaintext HTTP mode.
 
 ## Architecture
 
 ```text
-Owner browser
-    |
-    | HTTPS :443
-    v
-Nginx TLS ingress
-    |
-    | HTTP on loopback only
-    v
-127.0.0.1:9880
-    |
-    +--> authenticated ULPA API
-    |
-    +--> canonical JSONL ledger
+Owner / provider / institution client
+            |
+            | TLS 1.2 / 1.3 :443
+            v
+      ULPA native TLS listener
+            |
+            +--> authenticated ULPA API
+            |
+            +--> canonical JSONL ledger
 ```
 
 Dashboard HTML/CSS/JS contain no bearer token or provider credentials. All ledger/evidence API routes require the bearer token. The token is held in browser memory only and is cleared on disconnect or reload. The server does not log request headers or bodies. A restrictive same-origin Content Security Policy is applied to dashboard assets.
