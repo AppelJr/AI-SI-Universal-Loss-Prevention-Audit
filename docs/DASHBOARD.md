@@ -10,7 +10,7 @@ Developer services on 9897, 9898, and 9899 remain separate from the ULPA product
 
 ## Local development
 
-For isolated development, use the Python test harness with a temporary test certificate/key pair and an ephemeral loopback port. The production entry point requires explicit TLS certificate/key files, a hostname allowlist, and TCP 443 or 9443. There is no plaintext HTTP mode.
+For non-production integration environments, supply an explicitly assigned interface, a deliberately allocated port, a valid TLS certificate/key pair, and a hostname allowlist. The API has no implicit loopback or ephemeral-port defaults. Production requires TCP 443 or explicitly configured 9443. There is no plaintext HTTP mode.
 
 ## Architecture
 
