@@ -21,19 +21,19 @@
   <main>
     <section class="auth panel">
       <div class="section-head">
-        <div><p class="eyebrow">OWNER SESSION</p><h2>Connect to local ULPA service</h2></div>
-        <span class="tag">LOOPBACK API</span>
+        <div><p class="eyebrow">OWNER SESSION</p><h2>Connect to ULPA production endpoint</h2></div>
+        <span class="tag">HTTPS / TLS</span>
       </div>
       <form id="connect-form">
         <label for="api-token">ULPA API bearer token</label>
         <div class="token-row">
-          <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the local ULPA_API_TOKEN" required>
+          <input id="api-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the ULPA_API_TOKEN" required>
           <button class="primary" type="submit">CONNECT</button>
           <button id="disconnect" class="secondary" type="button">DISCONNECT</button>
         </div>
-        <p class="hint">Token is held in page memory only. It is not written to localStorage, cookies, URLs, or logs. The service must remain bound to loopback.</p>
+        <p class="hint">Token is held in page memory only. It is not written to localStorage, cookies, URLs, or logs. Connect only to the authorized HTTPS hostname. The bearer token remains in page memory only.</p>
       </form>
-      <p id="auth-message" class="message" role="status">Not connected. Start the ULPA API and enter its token.</p>
+      <p id="auth-message" class="message" role="status">Not connected. Enter the production HTTPS endpoint token.</p>
     </section>
 
     <section class="metrics" aria-label="ULPA metrics">
