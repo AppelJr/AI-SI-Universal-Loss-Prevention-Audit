@@ -78,6 +78,7 @@ class HashChainLedger:
         if not self.path.exists():
             return LedgerVerification(True, 0, _GENESIS)
         previous, count, errors = None, 0, []
+        blake3_started = False
         try:
             with self.path.open("rb") as stream:
                 for number, raw in enumerate(stream, 1):
@@ -96,6 +97,11 @@ class HashChainLedger:
                     if algorithm not in {"sha256", "blake3"}:
                         errors.append(f"line {number}: unsupported hash algorithm")
                         break
+                    if blake3_started and algorithm != "blake3":
+                        errors.append(f"line {number}: hash algorithm downgrade rejected")
+                        break
+                    if algorithm == "blake3":
+                        blake3_started = True
                     if previous is None:
                         previous = _LEGACY_GENESIS if algorithm == "sha256" else _GENESIS
                     digest, prior = entry.get("entry_hash"), entry.get("prev_hash")
@@ -138,7 +144,7 @@ class HashChainLedger:
             "discarded_tokens", "correction_tokens", "reply_count", "retry_count",
         )
         for line_number, entry in enumerate(self.iter_entries(), 1):
-            payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash"}}
+            payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash", "hash_algorithm"}}
             try:
                 event = AuditEvent.from_mapping(payload)
             except (TypeError, ValueError) as exc:
