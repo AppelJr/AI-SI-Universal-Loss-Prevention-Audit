@@ -38,7 +38,7 @@ class ProductionDeploymentContractTests(unittest.TestCase):
         production = (ROOT / "docs" / "PRODUCTION.md").read_text()
         for document in (readme, dashboard, production):
             self.assertNotIn('9896', document)
-        self.assertIn('https://<public-hostname>/', production)
+        self.assertIn('https://<configured-public-hostname>/', production)
         self.assertIn('9897, 9898, and 9899', dashboard)
 
 
