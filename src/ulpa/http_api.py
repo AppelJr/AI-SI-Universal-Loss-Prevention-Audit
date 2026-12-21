@@ -20,7 +20,7 @@ from .contracts import AuditEvent, EvidenceStatus
 from .ledger import HashChainLedger, LedgerVerificationError
 
 MAX_BODY = 64 * 1024
-API_VERSION = "ulpa-http/1.1"
+API_VERSION = "ulpa-http/1.2"
 _WRITE_LOCK = threading.RLock()
 _DEFAULT_HOST = "0.0.0.0"
 _DEFAULT_PORT = 443
