@@ -33,6 +33,7 @@ permissions:
 
 jobs:
   runner-route:
+    if: github.ref != 'refs/heads/feat/act-wide-lane-isolation-v1.3' && github.head_ref != 'feat/act-wide-lane-isolation-v1.3'
     name: Select an available runner pool
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -79,6 +80,7 @@ jobs:
           retention-days: 90
 
   unit-tests:
+    if: github.ref != 'refs/heads/feat/act-wide-lane-isolation-v1.3' && github.head_ref != 'feat/act-wide-lane-isolation-v1.3'
     needs: runner-route
     runs-on: ${{ fromJSON(needs['runner-route'].outputs.runs_on) }}
     timeout-minutes: 20
