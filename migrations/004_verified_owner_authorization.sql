@@ -27,6 +27,9 @@ ALTER TABLE ulpa_lane.scar_event
   ADD CONSTRAINT scar_event_exactly_one_origin
   CHECK ((operation_id IS NOT NULL) <> (system_event_id IS NOT NULL));
 
+ALTER TABLE ulpa_lane.scar_event
+  ADD CONSTRAINT scar_event_system_event_unique UNIQUE (system_event_id);
+
 CREATE TABLE IF NOT EXISTS ulpa_lane.trusted_owner_key (
   key_id text PRIMARY KEY CHECK (length(key_id) BETWEEN 1 AND 256),
   owner_identity text NOT NULL CHECK (length(owner_identity) BETWEEN 1 AND 256),
@@ -54,6 +57,8 @@ CREATE TABLE IF NOT EXISTS ulpa_lane.verified_owner_authorization (
   provenance_ref text NOT NULL,
   signer_key_id text NOT NULL REFERENCES ulpa_lane.trusted_owner_key(key_id),
   signature_digest text NOT NULL CHECK (length(signature_digest) BETWEEN 32 AND 256),
+  companion_key_id text NOT NULL REFERENCES ulpa_lane.trusted_owner_key(key_id),
+  companion_signature_digest text NOT NULL CHECK (length(companion_signature_digest) BETWEEN 32 AND 256),
   verifier_id text NOT NULL,
   verified_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL,
@@ -90,6 +95,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ulpa_app') THEN
     REVOKE ALL ON ulpa_lane.trusted_owner_key,
       ulpa_lane.verified_owner_authorization FROM ulpa_app;
+    REVOKE ALL ON FUNCTION ulpa_lane.transfer_allowance(
+      uuid, uuid, text, text, uuid, uuid, text, bigint, text
+    ) FROM ulpa_app;
+    REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text)
+      FROM ulpa_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ulpa_owner_verifier') THEN
     GRANT USAGE ON SCHEMA ulpa_lane TO ulpa_owner_verifier;
@@ -166,6 +176,14 @@ BEGIN
          SELECT 1 FROM ulpa_lane.trusted_owner_key k
           WHERE k.key_id = v_auth.signer_key_id
             AND k.owner_identity = v_auth.authorizer_identity
+            AND k.algorithm = 'ML-DSA-87'
+            AND k.active = true
+       )
+       OR NOT EXISTS (
+         SELECT 1 FROM ulpa_lane.trusted_owner_key k
+          WHERE k.key_id = v_auth.companion_key_id
+            AND k.owner_identity = v_auth.authorizer_identity
+            AND k.algorithm = 'Ed25519'
             AND k.active = true
        ) THEN
       RAISE EXCEPTION 'owner authorization missing, expired, consumed, untrusted, or out of scope'
@@ -200,6 +218,8 @@ BEGIN
         'provenance_ref', v_auth.provenance_ref,
         'signer_key_id', v_auth.signer_key_id,
         'signature_digest', v_auth.signature_digest,
+        'companion_key_id', v_auth.companion_key_id,
+        'companion_signature_digest', v_auth.companion_signature_digest,
         'verifier_id', v_auth.verifier_id,
         'source_meter', p_source_meter,
         'destination_meter', p_destination_meter
@@ -227,10 +247,6 @@ $$;
 REVOKE ALL ON FUNCTION ulpa_lane.transfer_allowance(
   uuid, uuid, text, text, uuid, uuid, text, bigint, text
 ) FROM PUBLIC;
-REVOKE ALL ON FUNCTION ulpa_lane.transfer_allowance(
-  uuid, uuid, text, text, uuid, uuid, text, bigint, text
-) FROM ulpa_app;
-
 REVOKE ALL ON FUNCTION ulpa_lane.transfer_allowance(
   uuid, uuid, text, text, uuid, uuid, text, bigint, uuid
 ) FROM PUBLIC;
@@ -336,7 +352,6 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text) FROM ulpa_app;
 REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, uuid) FROM PUBLIC;
 
 DO $grants$
