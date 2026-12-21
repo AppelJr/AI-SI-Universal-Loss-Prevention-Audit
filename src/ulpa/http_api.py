@@ -9,6 +9,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,8 +22,8 @@ from .ledger import HashChainLedger, LedgerVerificationError
 MAX_BODY = 64 * 1024
 API_VERSION = "ulpa-http/1.1"
 _WRITE_LOCK = threading.RLock()
-_LOOPBACK_HOST = "127.0.0.1"
-_DEFAULT_PORT = 9880
+_DEFAULT_HOST = "0.0.0.0"
+_DEFAULT_PORT = 443
 
 
 def _event_view(entry: dict[str, Any]) -> dict[str, Any]:
@@ -35,15 +36,26 @@ def create_server(
     ledger_path: str | os.PathLike[str],
     token: str,
     *,
-    host: str = _LOOPBACK_HOST,
-    port: int = _DEFAULT_PORT,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    tls_cert_file: str | os.PathLike[str] | None = None,
+    tls_key_file: str | os.PathLike[str] | None = None,
+    allowed_hosts: set[str] | None = None,
 ) -> ThreadingHTTPServer:
-    if host != _LOOPBACK_HOST:
-        raise ValueError("ULPA_API_LOOPBACK_BIND_REQUIRED")
+    if not isinstance(host, str) or not host or host == "localhost":
+        raise ValueError("ULPA_API_HOST_INVALID")
     if isinstance(port, bool) or not isinstance(port, int) or (port != 0 and not 1 <= port <= 65535):
         raise ValueError("ULPA_API_PORT_OUT_OF_RANGE")
     if not isinstance(token, str) or len(token.encode("utf-8")) < 32:
         raise ValueError("ULPA_API_TOKEN_MUST_BE_AT_LEAST_32_BYTES")
+    if not tls_cert_file or not tls_key_file:
+        raise ValueError("ULPA_TLS_CERTIFICATE_AND_PRIVATE_KEY_REQUIRED")
+    if not Path(tls_cert_file).is_file() or not Path(tls_key_file).is_file():
+        raise ValueError("ULPA_TLS_CERTIFICATE_OR_PRIVATE_KEY_MISSING")
+    tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls_context.options |= ssl.OP_NO_COMPRESSION
+    tls_context.load_cert_chain(certfile=str(tls_cert_file), keyfile=str(tls_key_file))
 
     ledger = HashChainLedger(ledger_path)
     dashboard_root = Path(__file__).resolve().parent / "dashboard"
@@ -71,8 +83,21 @@ def create_server(
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
             self.end_headers()
             self.wfile.write(raw)
+
+        def _host_allowed(self) -> bool:
+            if not allowed_hosts:
+                return True
+            parsed = urlsplit("//" + self.headers.get("Host", ""))
+            return bool(parsed.hostname and parsed.hostname.lower() in allowed_hosts)
+
+        def _request_gate(self) -> bool:
+            if not self._host_allowed():
+                self._json(421, {"state": "DENY", "reason": "HOST_NOT_ALLOWED"})
+                return False
+            return True
 
         def _authorized(self) -> bool:
             supplied = self.headers.get("Authorization", "")
@@ -109,6 +134,7 @@ def create_server(
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'self'; script-src 'self'; style-src 'self'; "
@@ -120,6 +146,8 @@ def create_server(
             return True
 
         def do_GET(self) -> None:
+            if not self._request_gate():
+                return
             route = urlsplit(self.path)
             if route.path in dashboard_assets:
                 if route.query:
@@ -191,6 +219,8 @@ def create_server(
                 self._json(503, {"state": "QUARANTINE", "reason": "LEDGER_INTEGRITY_UNAVAILABLE"})
 
         def do_POST(self) -> None:
+            if not self._request_gate():
+                return
             if not self._authorized():
                 self._json(401, {"state": "DENY", "reason": "AUTH_REQUIRED"})
                 return
@@ -239,24 +269,29 @@ def create_server(
         def do_DELETE(self) -> None:
             self._json(405, {"state": "DENY", "reason": "METHOD_NOT_ALLOWED"})
 
-    return ThreadingHTTPServer((_LOOPBACK_HOST, port), Handler)
+    server = ThreadingHTTPServer((host, port), Handler)
+    server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+    return server
 
 
 def main() -> None:
-    # OPENAI_PROJECT_KEY belongs exclusively to provider authentication. It is
-    # never read here, never used as a bind address, and never logged.
-    host = os.environ.get("ULPA_API_HOST", _LOOPBACK_HOST)
-    if host != _LOOPBACK_HOST:
-        raise SystemExit("ULPA_API_HOST must be 127.0.0.1; expose traffic through TLS ingress")
+    host = os.environ.get("ULPA_API_HOST", _DEFAULT_HOST)
     raw_port = os.environ.get("ULPA_API_PORT", str(_DEFAULT_PORT))
     try:
         port = int(raw_port)
     except ValueError as exc:
         raise SystemExit("ULPA_API_PORT must be an integer") from exc
+    if host in {"127.0.0.1", "::1", "localhost"} or port not in {443, 9443}:
+        raise SystemExit("Production ULPA requires a network interface and port 443 or 9443")
     token = os.environ.get("ULPA_API_TOKEN", "")
-    path = os.environ.get("ULPA_LEDGER_PATH", "data/ulpa/invocations.jsonl")
-    server = create_server(path, token, host=host, port=port)
-    print(f"ULPA internal API listening on {host}:{port}; ledger={Path(path).name}; public TLS ingress required")
+    path = os.environ.get("ULPA_LEDGER_PATH", "/var/lib/ulpa/invocations.jsonl")
+    cert = os.environ.get("ULPA_TLS_CERT_FILE", "")
+    key = os.environ.get("ULPA_TLS_KEY_FILE", "")
+    allowed = {item.strip().lower() for item in os.environ.get("ULPA_ALLOWED_HOSTS", "").split(",") if item.strip()}
+    if not allowed:
+        raise SystemExit("ULPA_ALLOWED_HOSTS must contain the production DNS name(s)")
+    server = create_server(path, token, host=host, port=port, tls_cert_file=cert, tls_key_file=key, allowed_hosts=allowed)
+    print(f"ULPA native TLS listener active on {host}:{port}; ledger={Path(path).name}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
