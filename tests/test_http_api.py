@@ -130,7 +130,7 @@ class ULPAHttpApiTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(body["reason"], "DUPLICATE_INVOCATION_REF")
 
-    def test_api_refuses_non_loopback_bind_and_short_token(self):
+    def test_api_rejects_invalid_host_and_short_token(self):
         for host in ("localhost", ""):
             with self.subTest(host=host), self.assertRaises(ValueError):
                 create_server(Path(self.tmp.name) / "x.jsonl", self.token, host=host, tls_cert_file=self.cert, tls_key_file=self.key)
