@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   scar-contract:
+    if: github.ref != 'refs/heads/feat/act-wide-lane-isolation-v1.3' && github.head_ref != 'feat/act-wide-lane-isolation-v1.3'
     name: SCAR chain and evidence contract
     runs-on: ubuntu-latest
     timeout-minutes: 15

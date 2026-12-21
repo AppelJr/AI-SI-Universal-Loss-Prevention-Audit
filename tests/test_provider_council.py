@@ -98,7 +98,24 @@ class ProviderExecutionGuardTests(unittest.TestCase):
             with patch.dict(os.environ, env, clear=False):
                 self.assertEqual(review.main(), 78)
             self.assertIn("status=BLOCKED", output.read_text())
-            self.assertIn("Fork PR provider calls are disabled", summary.read_text())
+            self.assertIn("require the trusted workflow_run execution boundary", summary.read_text())
+
+
+    def test_fork_review_runs_only_in_trusted_workflow_run_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "ulpa-pr-review.diff").write_text("diff --git a/a.py b/a.py\\n", encoding="utf-8")
+            output, summary = root / "output", root / "summary"
+            env = {"REVIEW_PROVIDER": "openai", "REVIEW_MODEL": "model-test",
+                   "REVIEW_API_KEY": "not-a-real-key", "PR_IS_FORK": "true",
+                   "ULPA_TRUSTED_REVIEW_CONTEXT": "workflow_run",
+                   "RUNNER_TEMP": tmp, "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary)}
+            payload = {"status": "completed", "output": [{"content": [{"type": "output_text", "text": "No findings."}]}],
+                       "usage": {"input_tokens": 10, "output_tokens": 5}}
+            with patch.dict(os.environ, env, clear=False), patch.object(review, "request_json", return_value=(payload, {})) as request:
+                self.assertEqual(review.main(), 0)
+            request.assert_called_once()
+            self.assertIn("status=PASS", output.read_text())
 
 class DuckResearchTests(unittest.TestCase):
     def test_queries_use_dependency_identifiers_not_source_hunks(self):
@@ -160,7 +177,11 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("PR_BASE_SHA: ${{ github.event.workflow_run.pull_requests[0].base.sha }}", content)
         self.assertIn("PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}", content)
         self.assertIn("OPENAI_RUNNER_LABELS", content)
-        self.assertIn("head_repository.full_name == github.repository", content)
+        self.assertIn("ULPA_TRUSTED_REVIEW_CONTEXT: workflow_run", content)
+        self.assertIn("REVIEW_API_KEY: ${{ secrets.OPENAI_PROJ_KEY }}", content)
+        self.assertIn("REVIEW_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}", content)
+        self.assertIn("REVIEW_API_KEY: ${{ secrets.XAI_API_KEY }}", content)
+        self.assertNotIn("head_repository.full_name == github.repository && secrets.", content)
 
 if __name__ == "__main__":
     unittest.main()

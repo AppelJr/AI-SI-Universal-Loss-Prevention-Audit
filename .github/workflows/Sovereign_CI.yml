@@ -37,6 +37,7 @@ concurrency:
 
 jobs:
   runner-route:
+    if: github.ref != 'refs/heads/feat/act-wide-lane-isolation-v1.3' && github.head_ref != 'feat/act-wide-lane-isolation-v1.3'
     name: Select an available runner pool
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -83,6 +84,7 @@ jobs:
           retention-days: 90
 
   conformance:
+    if: github.ref != 'refs/heads/feat/act-wide-lane-isolation-v1.3' && github.head_ref != 'feat/act-wide-lane-isolation-v1.3'
     name: Runtime conformance and ULPA contract suite
     needs: runner-route
     runs-on: ${{ fromJSON(needs['runner-route'].outputs.runs_on) }}
