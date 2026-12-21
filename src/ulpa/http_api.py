@@ -40,9 +40,8 @@ def create_server(
 ) -> ThreadingHTTPServer:
     if host != _LOOPBACK_HOST:
         raise ValueError("ULPA_API_LOOPBACK_BIND_REQUIRED")
-    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
-        if port != 0:
-            raise ValueError("ULPA_API_PORT_OUT_OF_RANGE")
+    if isinstance(port, bool) or not isinstance(port, int) or (port != 0 and not 1 <= port <= 65535):
+        raise ValueError("ULPA_API_PORT_OUT_OF_RANGE")
     if not isinstance(token, str) or len(token.encode("utf-8")) < 32:
         raise ValueError("ULPA_API_TOKEN_MUST_BE_AT_LEAST_32_BYTES")
 
