@@ -1,8 +1,7 @@
 """Authenticated ULPA API with mandatory native TLS and hostname enforcement.
 
-Production entry point binds the configured non-loopback network interface on
-TCP 443/9443. Test callers may use an ephemeral port, but must still provide
-a certificate, private key, and explicit Host allowlist.
+The caller must explicitly supply the network interface and production port.
+There are no implicit loopback or ephemeral-port defaults.
 """
 from __future__ import annotations
 
@@ -55,8 +54,8 @@ def create_server(
     ledger_path: str | os.PathLike[str],
     token: str,
     *,
-    host: str = "127.0.0.1",
-    port: int = 0,
+    host: str,
+    port: int,
     tls_cert_file: str | os.PathLike[str] | None = None,
     tls_key_file: str | os.PathLike[str] | None = None,
     allowed_hosts: set[str] | None = None,
