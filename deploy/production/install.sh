@@ -46,6 +46,9 @@ fi
 
 STATE_DIR=$(mktemp -d /var/tmp/ulpa-install.XXXXXX)
 ROLLBACK_NEEDED=0
+CURL_CONFIG=""
+ENV_TMP=""
+STAGING=""
 HAD_CURRENT=0
 HAD_CERT=0
 HAD_KEY=0
@@ -76,6 +79,9 @@ rollback() {
     if (( WAS_ACTIVE )); then systemctl start ulpa.service >/dev/null 2>&1 || true; fi
     echo "INSTALL_FAILED_ROLLBACK=ATTEMPTED" >&2
   fi
+  [[ -z "$CURL_CONFIG" ]] || rm -f "$CURL_CONFIG"
+  [[ -z "$ENV_TMP" ]] || rm -f "$ENV_TMP"
+  [[ -z "$STAGING" ]] || rm -rf "$STAGING"
   rm -rf "$STATE_DIR" "$PREFLIGHT_DIR"
   exit "$rc"
 }
@@ -128,7 +134,7 @@ PID=$(systemctl show ulpa.service -p MainPID --value)
 python3 - "$PID" <<'PY'
 import re, sys
 status = open(f"/proc/{sys.argv[1]}/status", encoding="ascii").read()
-match = re.search(r"^CapEff:\\s*([0-9a-fA-F]+)$", status, re.M)
+match = re.search(r"^CapEff:\s*([0-9a-fA-F]+)$", status, re.M)
 if not match or not (int(match.group(1), 16) & (1 << 10)):
     raise SystemExit("CAP_NET_BIND_SERVICE is not effective in the running service process.")
 PY
