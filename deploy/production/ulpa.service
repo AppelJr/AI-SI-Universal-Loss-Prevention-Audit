@@ -1,0 +1,34 @@
+[Unit]
+Description=ULPA authenticated invocation ledger API
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=ulpa
+Group=ulpa
+WorkingDirectory=/opt/ulpa/current
+EnvironmentFile=/etc/ulpa/ulpa.env
+Environment=PYTHONPATH=/opt/ulpa/current/src
+ExecStart=/usr/bin/python3 -m ulpa.http_api
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0027
+StateDirectory=ulpa
+StateDirectoryMode=0750
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictSUIDSGID=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/ulpa
+
+[Install]
+WantedBy=multi-user.target
