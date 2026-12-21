@@ -472,6 +472,7 @@ class IdentityFinancialLedger:
 
     def verify(self) -> dict[str, Any]:
         previous, count = None, 0
+        blake3_started = False
         errors: list[str] = []
         try:
             for number, entry in enumerate(self.iter_entries(), 1):
@@ -479,6 +480,11 @@ class IdentityFinancialLedger:
                 if algorithm not in {"sha256", "blake3"}:
                     errors.append(f"line {number}: unsupported hash algorithm")
                     break
+                if blake3_started and algorithm != "blake3":
+                    errors.append(f"line {number}: hash algorithm downgrade rejected")
+                    break
+                if algorithm == "blake3":
+                    blake3_started = True
                 if previous is None:
                     previous = _LEGACY_FINANCIAL_GENESIS if algorithm == "sha256" else GENESIS
                 if entry.get("identity_id") != self.identity_id:
