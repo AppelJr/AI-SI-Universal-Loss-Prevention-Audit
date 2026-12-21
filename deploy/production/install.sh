@@ -121,13 +121,15 @@ install -m 0644 "$NGINX_TMP" /etc/nginx/sites-available/ulpa.conf
 rm -f "$NGINX_TMP"
 ln -sfn /etc/nginx/sites-available/ulpa.conf /etc/nginx/sites-enabled/ulpa.conf
 
-if ! nginx -T 2>&1 | grep -Fq "/etc/nginx/sites-enabled/"; then
+if ! nginx -T 2>&1 | grep -Fq "# configuration file /etc/nginx/sites-enabled/ulpa.conf:"; then
   echo "Nginx does not load sites-enabled; refusing to claim production ingress." >&2
   exit 69
 fi
 systemctl daemon-reload
 nginx -t
+systemctl enable --now nginx
 systemctl enable --now ulpa.service
+systemctl restart ulpa.service
 systemctl reload nginx
 
 set -a
