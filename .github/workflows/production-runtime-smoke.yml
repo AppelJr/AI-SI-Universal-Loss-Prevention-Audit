@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 1
 
       - name: Require systemd and an unused production port
@@ -77,7 +77,7 @@ jobs:
           sudo grep -q '^Uid:[[:space:]]*[0-9]' "/proc/$pid/status"
           sudo grep -Eq '^CapEff:[[:space:]]*[0-9a-fA-F]+' "/proc/$pid/status"
           token="$(sudo sed -n 's/^ULPA_API_TOKEN=//p' /etc/ulpa/ulpa.env)"
-          test "\${#token}" -ge 32
+          test "${#token}" -ge 32
           config="$(mktemp)"
           trap 'rm -f "$config"' EXIT
           chmod 0600 "$config"
