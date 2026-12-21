@@ -81,12 +81,12 @@ def invoke_provider(
     call: Callable[[], Any],
 ) -> Any:
     """Execute exactly one supplied provider call and account for its metadata."""
-    provider_code = provider.strip().lower()
+    provider_code = provider
     if provider_code not in {"openai", "anthropic", "xai"}:
         raise ValueError("provider must be one of: openai, anthropic, xai")
     if not isinstance(recorder, ProviderInvocationRecorder):
         raise TypeError("recorder must be a ProviderInvocationRecorder")
-    if not isinstance(model, str) or not model.strip():
+    if not isinstance(model, str) or not model or model != model.strip():
         raise ValueError("exact provider model identifier is required")
 
     def event_factory(context, started, completed, result, error) -> AuditEvent:
