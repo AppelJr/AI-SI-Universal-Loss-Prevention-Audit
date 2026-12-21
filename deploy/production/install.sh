@@ -24,7 +24,7 @@ KEY=$(realpath "$KEY_INPUT")
 [[ -f "$SOURCE_DIR/src/ulpa/http_api.py" && -f "$SOURCE_DIR/src/ulpa/contracts.py" && -f "$SOURCE_DIR/src/ulpa/ledger.py" ]] || { echo "Source tree is not a complete ULPA package." >&2; exit 66; }
 [[ -f "$SOURCE_DIR/src/ulpa/dashboard/index.html" && -f "$SOURCE_DIR/src/ulpa/dashboard/app.js" && -f "$SOURCE_DIR/deploy/production/ulpa.service" ]] || { echo "Dashboard or systemd service artifact missing." >&2; exit 66; }
 [[ -r "$CERT" && -r "$KEY" ]] || { echo "TLS certificate/private key must be readable." >&2; exit 66; }
-python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || { echo "Python 3.11 or later is required." >&2; exit 69; }
+python3 -c 'import sys, venv, ensurepip; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || { echo "Python 3.11+, venv, and ensurepip are required." >&2; exit 69; }
 
 # Preflight every non-mutating condition before touching production paths.
 openssl x509 -in "$CERT" -noout -checkhost "$DOMAIN" >/dev/null
@@ -99,6 +99,8 @@ RELEASE="/opt/ulpa/releases/$(date -u +%Y%m%dT%H%M%SZ)-$$"
 STAGING="$RELEASE.staging"
 install -d -m 0755 "$STAGING/src"
 cp -a "$SOURCE_DIR/src/ulpa" "$STAGING/src/ulpa"
+python3 -m venv "$STAGING/.venv"
+"$STAGING/.venv/bin/python" -m pip install --disable-pip-version-check --no-input "blake3>=1.0,<2.0"
 chown -R root:root "$STAGING"
 chmod -R go-w "$STAGING"
 mv "$STAGING" "$RELEASE"
