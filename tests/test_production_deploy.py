@@ -39,7 +39,9 @@ class ProductionDeploymentContractTests(unittest.TestCase):
         for document in (readme, dashboard, production):
             self.assertNotIn('9896', document)
         self.assertIn('https://<configured-public-hostname>/', production)
-        self.assertIn('9897, 9898, and 9899', dashboard)
+        for port in ('9897', '9898', '9899'):
+            self.assertIn(port, dashboard)
+        self.assertIn('HTTPS on TCP 443', dashboard)
 
 
 if __name__ == "__main__":
