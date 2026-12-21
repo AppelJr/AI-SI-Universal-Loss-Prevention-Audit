@@ -57,21 +57,19 @@ Run: `PYTHONPATH=src python -m unittest discover -s tests -v`
 
 ## Production dashboard and API
 
-The dashboard is served by the canonical ULPA API. Production traffic enters through HTTPS on TCP 443 and is reverse-proxied by Nginx to the loopback-only ULPA service on 127.0.0.1:9880. TCP 80 redirects to HTTPS. The ULPA API refuses non-loopback binds.
+The ULPA API terminates TLS natively on the configured production network interface at TCP 443. It loads the actual certificate chain and private key; there is no loopback HTTP proxy, public port 9880, or plaintext HTTP application listener. Developer services 9897, 9898, and 9899 remain separate.
 
-Install on a Linux/systemd host with Nginx, OpenSSL, curl, Python 3.11+, a DNS record pointing to that host, and a valid hostname-matched TLS certificate:
+Install on a Linux/systemd host with Python 3.11+, OpenSSL, curl, iproute2, public DNS, a valid hostname-matched full-chain certificate and matching private key, and an external firewall rule permitting TCP 443:
 
 ```sh
-sudo deploy/production/install.sh <public-hostname> <certificate.pem> <private-key.pem> "$PWD"
+sudo deploy/production/install.sh <production-hostname> <fullchain.pem> <privkey.pem> "$PWD"
 ```
 
-The installer validates the certificate and private-key pair, creates a private bearer token if one does not already exist, installs the unprivileged systemd service, configures the HTTPS ingress, starts the services, and performs authenticated health checks. The public URL is `https://<public-hostname>/`. See [docs/PRODUCTION.md](docs/PRODUCTION.md) for the exact deployment topology and operational requirements.
+The installer validates certificate SAN, expiry and key match; installs protected TLS files; configures the service to bind the network interface on 443; grants only the low-port bind capability; starts the service; and performs a certificate-verified HTTPS health check. See [docs/PRODUCTION.md](docs/PRODUCTION.md).
 
-For local development only, the service can be run on loopback port 9880 with `ULPA_API_HOST=127.0.0.1` and `ULPA_API_PORT=9880`. That listener is plain HTTP and must never be exposed to a network. The developer services on 9897, 9898, and 9899 are not the production endpoint.
+The browser bearer token remains in memory only. API data routes require authentication. The server does not log request headers or bodies.
 
-The owner bearer token is stored in `/etc/ulpa/ulpa.env` on production with restricted permissions. It is never embedded in dashboard assets, URLs, localStorage, or cookies. The browser receives no provider credentials and has no ledger-write controls.
-
-### Dashboard surfaces
+### Dashboard and evidence gates
 
 - Service and ledger integrity status, with an empty ledger reported as `NOT_RUN`.
 - Verified invocation comparison using the existing five-dimension ULPA verifier.
@@ -79,9 +77,7 @@ The owner bearer token is stored in `/etc/ulpa/ulpa.env` on production with rest
 - Explicit provider-adapter, billing-reconciliation, signed-SCAR, and production-certification states.
 - No automatic ledger repair, estimated savings leaderboard, or fabricated zero values.
 
-### Runtime event ingestion
-
-Trusted serving adapters use `ProviderInvocationRecorder` from `src/ulpa/runtime.py` at the actual provider call boundary. The HTTP append endpoint is an integration boundary for trusted local adapters, not proof that a provider was called. It rejects `VERIFIED` status unless an independent verifier is integrated; a hash-chain append is not proof of provider evidence or signed SCAR.
+Trusted serving adapters use `ProviderInvocationRecorder` at the actual provider call boundary. The HTTP append endpoint is an integration boundary, not proof a provider was called. It rejects `VERIFIED` status unless an independent verifier is integrated.
 
 ## Provider Verification Adapter Interface v1.0.1
 
