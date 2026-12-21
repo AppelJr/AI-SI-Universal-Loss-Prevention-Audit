@@ -3,7 +3,7 @@
 **Contract:** ULPA-FIN-001  
 **Implementation schema:** `ulpa.financial/1.0`  
 **Compatibility:** Existing `ulpa.event/1.0` is unchanged and remains readable. Financial events use a separate strict schema.  
-**Implementation status:** Feature-branch implementation; not production-certified.
+**Implementation status:** Feature-branch implementation. Owner-side device signing evidence is supplied; production integration remains an engineering delivery responsibility.
 
 ## Non-negotiable invariants
 
@@ -46,9 +46,9 @@ Domain metadata is retained as a non-content label. For medical intake, an unkno
 ## SCAR and production evidence
 
 - No provider adapter is created or simulated by this change.
-- OpenAI, Anthropic, and xAI authoritative per-invocation billing evidence remains **BLOCKED / NOT_RUN** until real provider evidence sources and independent verifiers are connected.
+- OpenAI, Anthropic, and xAI per-invocation billing evidence requires engineering integration of provider-specific authoritative sources and independent verifiers. No additional owner-side key or signing action is requested.
 - Existing list-price calculations remain estimates and cannot be used as invoice reconciliation.
-- SCAR production attestation remains **NOT_RUN** until a real externally provisioned signer, trusted public-key configuration, durable sink, and independent signature verifier are wired and exercised.
+- Owner-side SCAR signing is supplied. Engineering must connect the existing ML-DSA-87 primary and Ed25519 companion trust material, durable sink, and independent signature verifier to the runtime.
 - Hash-chain integrity is not signer authentication, provider authentication, trusted time, or external anchoring.
 
 ## Verification boundary

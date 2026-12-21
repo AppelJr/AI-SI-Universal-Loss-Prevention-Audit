@@ -9,11 +9,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
+from blake3 import blake3
+
 from .contracts import AuditEvent
 from .diamond import verify_invocation
 from .pricing import RateCard
 
-_GENESIS = "0" * 64
+_LEGACY_GENESIS = "0" * 64
+_GENESIS = blake3(b"ULPA-LEDGER-GENESIS/2").hexdigest()
 _LOCK = threading.RLock()
 
 
@@ -33,8 +36,13 @@ def _canonical(value: dict[str, Any]) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
-def _hash(body: dict[str, Any]) -> str:
-    return hashlib.sha256(_canonical(body)).hexdigest()
+def _hash(body: dict[str, Any], algorithm: str = "blake3") -> str:
+    canonical = _canonical(body)
+    if algorithm == "blake3":
+        return blake3(canonical).hexdigest()
+    if algorithm == "sha256":
+        return hashlib.sha256(canonical).hexdigest()
+    raise ValueError(f"unsupported ledger hash algorithm: {algorithm}")
 
 
 class HashChainLedger:
@@ -52,8 +60,9 @@ class HashChainLedger:
             if not state.valid:
                 raise LedgerVerificationError("; ".join(state.errors))
             body = event.to_mapping()
+            body["hash_algorithm"] = "blake3"
             body["prev_hash"] = state.head_hash
-            entry = {**body, "entry_hash": _hash(body)}
+            entry = {**body, "entry_hash": _hash(body, "blake3")}
             line = _canonical(entry) + b"\n"
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
@@ -68,7 +77,8 @@ class HashChainLedger:
     def verify(self) -> LedgerVerification:
         if not self.path.exists():
             return LedgerVerification(True, 0, _GENESIS)
-        previous, count, errors = _GENESIS, 0, []
+        previous, count, errors = None, 0, []
+        blake3_started = False
         try:
             with self.path.open("rb") as stream:
                 for number, raw in enumerate(stream, 1):
@@ -83,15 +93,28 @@ class HashChainLedger:
                     if not isinstance(entry, dict):
                         errors.append(f"line {number}: record is not an object")
                         break
+                    algorithm = entry.get("hash_algorithm", "sha256")
+                    if algorithm not in {"sha256", "blake3"}:
+                        errors.append(f"line {number}: unsupported hash algorithm")
+                        break
+                    if blake3_started and algorithm != "blake3":
+                        errors.append(f"line {number}: hash algorithm downgrade rejected")
+                        break
+                    if algorithm == "blake3":
+                        blake3_started = True
+                    if previous is None:
+                        previous = _LEGACY_GENESIS if algorithm == "sha256" else _GENESIS
                     digest, prior = entry.get("entry_hash"), entry.get("prev_hash")
                     body = {k: v for k, v in entry.items() if k != "entry_hash"}
                     if prior != previous:
                         errors.append(f"line {number}: previous hash mismatch")
                         break
-                    if not isinstance(digest, str) or digest != _hash(body):
+                    if not isinstance(digest, str) or digest != _hash(body, algorithm):
                         errors.append(f"line {number}: entry hash mismatch")
                         break
                     previous, count = digest, count + 1
+            if previous is None:
+                previous = _GENESIS
         except OSError as exc:
             errors.append(f"ledger read failed: {type(exc).__name__}")
         return LedgerVerification(not errors, count, previous, tuple(errors))
@@ -121,7 +144,7 @@ class HashChainLedger:
             "discarded_tokens", "correction_tokens", "reply_count", "retry_count",
         )
         for line_number, entry in enumerate(self.iter_entries(), 1):
-            payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash"}}
+            payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash", "hash_algorithm"}}
             try:
                 event = AuditEvent.from_mapping(payload)
             except (TypeError, ValueError) as exc:

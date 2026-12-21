@@ -11,6 +11,8 @@ import json
 import os
 import re
 import threading
+
+from blake3 import blake3
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -18,7 +20,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-GENESIS = "0" * 64
+_LEGACY_FINANCIAL_GENESIS = "0" * 64
+GENESIS = blake3(b"ULPA-FINANCIAL-LEDGER-GENESIS/2").hexdigest()
 _LOCKS: dict[str, threading.RLock] = {}
 _LOCKS_GUARD = threading.Lock()
 MAX_MODEL_TEMPERATURE = Decimal("0.3")
@@ -432,8 +435,10 @@ class IdentityFinancialLedger:
             if event.event_id in seen_event_ids:
                 raise FinancialContractError("duplicate event_id rejected")
             body = event.to_mapping()
+            body["hash_algorithm"] = "blake3"
             body["prev_hash"] = previous
-            digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+            digest = blake3(canonical).hexdigest()
             entry = {**body, "entry_hash": digest}
             raw = json.dumps(entry, sort_keys=True, separators=(",", ":")).encode() + b"\n"
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -466,24 +471,44 @@ class IdentityFinancialLedger:
         return rows()
 
     def verify(self) -> dict[str, Any]:
-        previous, count = GENESIS, 0
+        previous, count = None, 0
+        blake3_started = False
         errors: list[str] = []
         try:
             for number, entry in enumerate(self.iter_entries(), 1):
+                algorithm = entry.get("hash_algorithm", "sha256")
+                if algorithm not in {"sha256", "blake3"}:
+                    errors.append(f"line {number}: unsupported hash algorithm")
+                    break
+                if blake3_started and algorithm != "blake3":
+                    errors.append(f"line {number}: hash algorithm downgrade rejected")
+                    break
+                if algorithm == "blake3":
+                    blake3_started = True
+                if previous is None:
+                    previous = _LEGACY_FINANCIAL_GENESIS if algorithm == "sha256" else GENESIS
                 if entry.get("identity_id") != self.identity_id:
                     errors.append(f"line {number}: identity binding mismatch")
                     break
                 digest = entry.get("entry_hash")
                 body = {k: v for k, v in entry.items() if k != "entry_hash"}
-                expected = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+                expected = (
+                    blake3(canonical).hexdigest()
+                    if algorithm == "blake3"
+                    else hashlib.sha256(canonical).hexdigest()
+                )
                 if entry.get("prev_hash") != previous or digest != expected:
                     errors.append(f"line {number}: chain integrity failure")
                     break
-                FinancialEvent.from_mapping({k: v for k, v in body.items() if k != "prev_hash"})
+                FinancialEvent.from_mapping({k: v for k, v in body.items() if k not in {"prev_hash", "hash_algorithm"}})
                 previous, count = digest, count + 1
+            if previous is None:
+                previous = GENESIS
         except (OSError, ValueError, KeyError, TypeError) as exc:
             errors.append(f"ledger verification failed: {type(exc).__name__}: {exc}")
         return {"valid": not errors, "entries": count, "head_hash": previous, "errors": tuple(errors)}
+
 
 
 def validate_model_temperature(value: Decimal | str | int) -> Decimal:
