@@ -360,12 +360,14 @@ class LaneIsolationPostgresTests(unittest.TestCase):
         # validate signatures; production registration remains the external
         # ulpa_owner_verifier's responsibility.
         key_id = "test-mldsa-primary"
+        companion_key_id = "test-mldsa-wrong-companion"
         authorization_id = uid()
         self.conn.execute(
             """INSERT INTO ulpa_lane.trusted_owner_key
                (key_id, owner_identity, algorithm, active)
-               VALUES (%s, 'owner-test', 'ML-DSA-87', true)""",
-            (key_id,),
+               VALUES (%s, 'owner-test', 'ML-DSA-87', true),
+                      (%s, 'owner-test', 'ML-DSA-87', true)""",
+            (key_id, companion_key_id),
         )
         self.conn.execute(
             """INSERT INTO ulpa_lane.verified_owner_authorization(
@@ -381,7 +383,7 @@ class LaneIsolationPostgresTests(unittest.TestCase):
                  clock_timestamp(), clock_timestamp() + interval '5 minutes'
                )""",
             (authorization_id, self.account, self.lane, self.provider, self.operation,
-             self.unit, key_id, "a" * 64, key_id, "b" * 64),
+             self.unit, key_id, "a" * 64, companion_key_id, "b" * 64),
         )
         self.conn.commit()
 
