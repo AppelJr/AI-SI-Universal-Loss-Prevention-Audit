@@ -47,7 +47,7 @@ chown -R root:root "$RELEASE"
 chmod -R go-w "$RELEASE"
 
 if ! id ulpa >/dev/null 2>&1; then
-  useradd --system --home-dir /var/lib/ulpa --no-create-home --shell /usr/sbin/nologin ulpa
+  useradd --system --user-group --home-dir /var/lib/ulpa --no-create-home --shell /usr/sbin/nologin ulpa
 fi
 chown -R ulpa:ulpa /var/lib/ulpa
 chmod 0750 /var/lib/ulpa
@@ -132,17 +132,14 @@ systemctl enable --now ulpa.service
 systemctl restart ulpa.service
 systemctl reload nginx
 
-set -a
-# shellcheck disable=SC1090
-. "$ENV_FILE"
-set +a
+API_TOKEN=$(sed -n 's/^ULPA_API_TOKEN=//p' "$ENV_FILE")
 curl --fail --silent --show-error --connect-timeout 5 --max-time 15 \
-  -H "Authorization: Bearer $ULPA_API_TOKEN" \
+  -H "Authorization: Bearer $API_TOKEN" \
   http://127.0.0.1:9880/health >/dev/null
 curl --fail --silent --show-error --connect-timeout 5 --max-time 20 \
-  -H "Authorization: Bearer $ULPA_API_TOKEN" \
+  -H "Authorization: Bearer $API_TOKEN" \
   "https://$DOMAIN/health" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("state") == "READY" and d.get("service") == "ULPA"'
-unset ULPA_API_TOKEN
+unset API_TOKEN
 
 printf 'ULPA production ingress verified: https://%s/\n' "$DOMAIN"
 printf 'Internal service: 127.0.0.1:9880 (not publicly bound)\n'
