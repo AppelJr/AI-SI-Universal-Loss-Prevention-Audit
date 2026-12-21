@@ -1,7 +1,7 @@
 [![Repository Watchdog](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/repository-watchdog.yml/badge.svg)](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/repository-watchdog.yml) [![5D Diamond Core — Audit Evidence Gate](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/diamond-core.yml/badge.svg)](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/diamond-core.yml) [![SCAR — Sovereign Compliance Audit Record](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/scar.yml/badge.svg)](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/scar.yml) [![CI — Sovereign Device Validation](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/Sovereign_CI.yml/badge.svg)](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/Sovereign_CI.yml) [![ULPA tests](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/tests.yml/badge.svg)](https://github.com/AppelJr/AI-SI-Universal-Loss-Prevention-Audit/actions/workflows/tests.yml)
 # AI/SI Universal Loss Prevention Audit (ULPA)
 
-**Status:** Foundation implementation; not production-certified.
+**Status:** Foundation implementation. Owner-side device signing and tamper-rejection evidence has been supplied. Remaining work is repository/runtime integration and independent verification; no repeat device-signing action is requested from the owner.
 
 ### Evidence status reconciliation — 2026-12-15
 
@@ -10,10 +10,10 @@ The repository ledger and the separately captured iSH device-signing evidence ar
 | Evidence surface | Algorithm / mechanism | Current status | What it establishes |
 |---|---|---|---|
 | ULPA application ledger (`src/ulpa/ledger.py`) | BLAKE3 for new entries; explicit SHA-256 verification for historical entries | Implementation committed; runtime verification NOT_RUN | Ledger continuity relative to the retained chain; not signer identity or provider origin |
-| Device-side SCAR event (`scar-event.json`) | OpenSSH Ed25519, namespace `scar` | Signature verification and tamper rejection are evidenced in the supplied iSH transcript | Authenticity/integrity of that specific signed event under the listed trusted signer |
-| Device attribution receipt and final-seal artifacts | Ed25519 / SHA3-512 artifact digests | Reported verified by the owner; the supplied final-seal excerpt includes digests and final status but not the verifier success line | Evidence limited to those named device artifacts; not proof of ULPA runtime integration |
-| ULPA-to-GateOne signed SCAR adapter (`src/ulpa/attestation.py`, `src/ulpa/runtime.py`) | Sink contract plus independent verifier callback | Integration boundary implemented; live durable sink and independent production verifier NOT_RUN / NOT_VERIFIED | No claim that production ULPA invocations currently reach a persistent, owner-rooted signed SCAR ledger |
-| Production provider instrumentation and billing evidence | Provider-specific adapters and authoritative evidence | BLOCKED / NOT_RUN as detailed in the gates below | No production invocation accounting or billing reconciliation claim |
+| Device-side SCAR event (`scar-event.json`) | OpenSSH Ed25519, namespace `scar` | OWNER EVIDENCE SUPPLIED — verification and tamper rejection reported from the iSH session | Authenticity/integrity of that specific signed event under the listed trusted signer |
+| Device attribution receipt and final-seal artifacts | Ed25519 / SHA3-512 artifact digests | OWNER EVIDENCE SUPPLIED — owner reports signature verification; supplied excerpt records the manifest and signature-file digests | Evidence limited to those named device artifacts; not proof of ULPA runtime integration |
+| ULPA-to-GateOne signed SCAR adapter (`src/ulpa/attestation.py`, `src/ulpa/runtime.py`) | Sink contract plus independent verifier callback | ENGINEERING INTEGRATION — consume owner-provisioned trust material, connect durable sink, and invoke independent verification | Device signing is owner-complete; runtime persistence and verification are software integration responsibilities |
+| Production provider instrumentation and billing evidence | Provider-specific adapters and authoritative evidence | ENGINEERING INTEGRATION — connect actual provider call sites and authoritative usage/billing evidence | No provider invocation or billed-cost claim is made until those code paths consume authoritative evidence |
 
 The device-side Ed25519 evidence does **not** replace or upgrade the ULPA application's SHA-256 ledger. Conversely, the ULPA hash-chain description does **not** negate the separately verified device signatures. The two mechanisms serve different purposes and remain separately reported until a live, durable, independently verified adapter connects them.
 
@@ -100,22 +100,22 @@ Hard rules enforced by the interface:
 
 GitHub Copilot's documented usage-metrics API provides daily or 28-day reports and AI-credit usage, but AI credits are not broken down by feature, model, or billing total. Those aggregate reports cannot verify per-turn token counts or costs and must not be mixed into the invocation-level comparison. See [Copilot usage metrics API fields](https://docs.github.com/en/copilot/reference/copilot-usage-metrics/metrics-api-fields).
 
-### Outstanding production blockers
+### Production integration work — engineering-owned
 
 | Blocker | Status | Requirement |
 |---|---|---|
-| B1 — Shrink measurement | BLOCKED | Identifiable runtime or provider measurement source for discarded/correction tokens. No inferred values. |
-| B2 — Multi-invocation correlation | BLOCKED | Unique `invocation_ref` per actual call; opaque `question_ref`; independent verification before aggregation. |
+| B1 — Shrink measurement | IMPLEMENTATION REQUIRED | Connect an identifiable runtime or provider measurement source for discarded/correction tokens. Never infer values. |
+| B2 — Multi-invocation correlation | IMPLEMENTATION REQUIRED | Wire unique `invocation_ref` at every actual call, opaque `question_ref`, and per-invocation independent verification before aggregation. |
 
 ## Gate status
 | Gate | Status | Reason |
 |---|---|---|
-| A — serving-runtime instrumentation | NOT_RUN | No serving runtime connected. |
-| B1 — measured shrink/discard and correction sources | BLOCKED | No independent measurement source connected. |
-| B2 — per-invocation identity and verification | BLOCKED | Runtime references and provider evidence not connected. |
-| C — audit execution | NOT_RUN | No production audit run performed. |
-| D — reporting | NOT_RUN | No verified production dataset. |
-| E — leaderboard | BLOCKED | No eligible verified dataset. |
+| A — serving-runtime instrumentation | IMPLEMENTATION REQUIRED | Connect the actual serving runtime to the recorder at each provider call boundary. |
+| B1 — measured shrink/discard and correction sources | IMPLEMENTATION REQUIRED | Connect an independently attributable measurement source. |
+| B2 — per-invocation identity and verification | IMPLEMENTATION REQUIRED | Connect runtime references and per-invocation provider evidence. |
+| C — audit execution | EXECUTION AFTER INTEGRATION | Run the production audit after serving instrumentation and evidence ingestion are connected. |
+| D — reporting | DATA-DEPENDENT | Generate reports from the resulting independently verified invocation dataset. |
+| E — leaderboard | DATA-DEPENDENT | Publish only after eligible invocation records independently verify; never manufacture a ranking. |
 
 Unit tests do not advance production gates.
 
@@ -129,8 +129,8 @@ See [ULPA-FIN-001.md](ULPA-FIN-001.md) for the additive financial contract.
 - Every numeric measure requires a unit, evidence class, and verification status. Unknown remains null; decimal arithmetic rejects binary floats.
 - Projected, estimated, reconciled, and independently verified savings remain distinct.
 - Reconciliation requires same-identity, same-lane authoritative evidence plus independent evidence verification. No provider evidence is fabricated.
-- The model-temperature validator rejects values above 0.3; external serving-path enforcement remains NOT_RUN until real integration is connected.
-- OpenAI / Anthropic / xAI billing evidence remains BLOCKED / NOT_RUN. Production SCAR attestation remains NOT_RUN until real signing and independent verification are wired.
+- The model-temperature validator rejects values above 0.3; connect it to the actual serving path as part of runtime integration.
+- OpenAI / Anthropic / xAI billing evidence requires provider-specific authoritative evidence ingestion. Owner-side signing is supplied; engineering must wire the durable SCAR sink, trusted public-key configuration, and independent signature verification. No repeat key-generation or signing action is requested from the owner.
 
 Run the additional financial contract tests with the existing suite:
 `PYTHONPATH=src python -m unittest discover -s tests -v`.
