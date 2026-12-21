@@ -49,7 +49,8 @@ The event contract is allowlist-based and rejects unknown/content-bearing fields
 - `src/ulpa/ledger.py`: append-only JSONL hash-chain ledger.
 - `src/ulpa/diamond.py`: fail-closed identity, temporal, context, provenance, and authority gate for invocation-level claims.
 - `src/ulpa/pricing.py`: exact-model input/output list-price calculator; estimates remain separate from billed costs.
-- `src/ulpa/provider.py`: **Provider Verification Adapter Interface v1.0.1** (read-only evidence contract).\n- `src/ulpa/adapters.py`: synchronous provider-call wrappers for OpenAI, Anthropic, and xAI usage metadata; response usage remains PENDING until independently verified.
+- `src/ulpa/provider.py`: **Provider Verification Adapter Interface v1.0.1** (read-only evidence contract).
+- `src/ulpa/adapters.py`: synchronous provider-call wrappers for OpenAI, Anthropic, and xAI usage metadata; response usage remains PENDING until independently verified.
 - `tests/test_provider_adapter.py`: common acceptance-test skeleton for the adapter contract.
 - `tests/`: standard-library tests.
 
