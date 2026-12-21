@@ -105,6 +105,8 @@ jobs:
           printf 'COMMIT=%s\n' "$GITHUB_SHA"
       - name: Verify Python runtime
         run: python3 --version
+      - name: Install ULPA package and declared runtime dependencies
+        run: python3 -m pip install --disable-pip-version-check -e .
       - name: Python syntax gate
         run: python3 -m compileall -q src tests scripts
       - name: Full ULPA contract suite
