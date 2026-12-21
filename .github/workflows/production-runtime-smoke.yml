@@ -1,0 +1,129 @@
+name: ULPA production installer runtime smoke
+
+on:
+  push:
+    branches:
+      - repair/live-runtime-deployment-proof
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  systemd-tls-install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Require systemd and an unused production port
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo systemctl show-environment >/dev/null
+          sudo ss -ltnH '( sport = :443 )' | tee /tmp/ulpa-port-preflight.txt
+          test ! -s /tmp/ulpa-port-preflight.txt
+          test -f src/ulpa/http_api.py
+          test -f deploy/production/ulpa.service
+          test -f src/ulpa/dashboard/index.html
+          test -f src/ulpa/dashboard/app.js
+
+      - name: Create ephemeral CA and hostname certificate
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/ulpa-tls"
+          cd "$RUNNER_TEMP/ulpa-tls"
+          openssl req -x509 -newkey rsa:3072 -nodes -days 2 \
+            -keyout ca.key -out ca.crt -subj "/CN=ULPA CI Ephemeral Root" \
+            -addext "basicConstraints=critical,CA:TRUE" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign"
+          openssl req -newkey rsa:3072 -nodes \
+            -keyout server.key -out server.csr -subj "/CN=ulpa-ci.invalid"
+          cat > server.ext <<'EOF'
+          subjectAltName=DNS:ulpa-ci.invalid
+          basicConstraints=critical,CA:FALSE
+          keyUsage=critical,digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth
+          EOF
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key \
+            -CAcreateserial -out server.crt -days 2 -sha256 -extfile server.ext
+          cat server.crt ca.crt > fullchain.pem
+          sudo install -m 0644 ca.crt /usr/local/share/ca-certificates/ulpa-ci.crt
+          sudo update-ca-certificates
+
+      - name: Execute the real installer under systemd
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo bash deploy/production/install.sh \
+            ulpa-ci.invalid \
+            "$RUNNER_TEMP/ulpa-tls/fullchain.pem" \
+            "$RUNNER_TEMP/ulpa-tls/server.key" \
+            "$GITHUB_WORKSPACE"
+
+      - name: Independently verify the live service process and TLS endpoint
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo systemctl is-active --quiet ulpa.service
+          listeners="$(sudo ss -ltnH '( sport = :443 )')"
+          grep -Eq '(^|[[:space:]])(0\.0\.0\.0|\*):443([[:space:]]|$)' <<< "$listeners"
+          pid="$(sudo systemctl show ulpa.service -p MainPID --value)"
+          test "$pid" -gt 1
+          sudo grep -q '^Uid:[[:space:]]*[0-9]' "/proc/$pid/status"
+          sudo grep -Eq '^CapEff:[[:space:]]*[0-9a-fA-F]+' "/proc/$pid/status"
+          token="$(sudo sed -n 's/^ULPA_API_TOKEN=//p' /etc/ulpa/ulpa.env)"
+          test "\${#token}" -ge 32
+          config="$(mktemp)"
+          trap 'rm -f "$config"' EXIT
+          chmod 0600 "$config"
+          printf 'header = "Authorization: Bearer %s"\n' "$token" > "$config"
+          unset token
+          curl --config "$config" --fail --silent --show-error \
+            --resolve ulpa-ci.invalid:443:127.0.0.1 \
+            https://ulpa-ci.invalid/health > "$RUNNER_TEMP/ulpa-health.json"
+          python3 - "$RUNNER_TEMP/ulpa-health.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert data.get("state") == "READY", data
+          assert data.get("service") == "ULPA", data
+          PY
+          host_code="$(curl --config "$config" --silent --output /dev/null --write-out '%{http_code}' \
+            --resolve ulpa-ci.invalid:443:127.0.0.1 \
+            -H 'Host: attacker.invalid' https://ulpa-ci.invalid/health)"
+          test "$host_code" = 421
+          unauth_code="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            --resolve ulpa-ci.invalid:443:127.0.0.1 https://ulpa-ci.invalid/health)"
+          test "$unauth_code" = 401
+          test -z "$(sudo ss -ltnH '( sport = :9880 )')"
+          printf 'SYSTEMD_INSTALL_EXECUTED=PASS\n'
+          printf 'PUBLIC_INTERFACE_LISTENER=PASS\n'
+          printf 'PROCESS_INSPECTED=PASS\n'
+          printf 'CERTIFICATE_VERIFIED_TLS=PASS\n'
+          printf 'AUTHENTICATED_HEALTH=PASS\n'
+          printf 'HOST_ALLOWLIST_DENIAL=PASS\n'
+          printf 'UNAUTHENTICATED_REQUEST_DENIAL=PASS\n'
+          printf 'NO_9880_LISTENER=PASS\n'
+          printf 'PUBLIC_DNS_AND_EXTERNAL_NETWORK=NOT_RUN\n'
+
+      - name: Capture failure diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          sudo systemctl status ulpa.service --no-pager || true
+          sudo journalctl -u ulpa.service -n 100 --no-pager || true
+          sudo ss -ltnp || true
+
+      - name: Remove ephemeral service and CA
+        if: always()
+        shell: bash
+        run: |
+          sudo systemctl disable --now ulpa.service >/dev/null 2>&1 || true
+          sudo rm -rf /opt/ulpa /etc/ulpa /var/lib/ulpa
+          sudo rm -f /etc/systemd/system/ulpa.service /usr/local/share/ca-certificates/ulpa-ci.crt
+          sudo systemctl daemon-reload || true
+          sudo update-ca-certificates >/dev/null 2>&1 || true
