@@ -122,10 +122,24 @@ class ULPAHttpApiTests(unittest.TestCase):
         self.assertEqual(body["reason"], "DUPLICATE_INVOCATION_REF")
 
     def test_api_refuses_non_loopback_bind_and_short_token(self):
-        with self.assertRaises(ValueError):
-            create_server(Path(self.tmp.name) / "x.jsonl", self.token, host="0.0.0.0")
+        for host in ("0.0.0.0", "::1", "localhost"):
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                create_server(Path(self.tmp.name) / "x.jsonl", self.token, host=host)
         with self.assertRaises(ValueError):
             create_server(Path(self.tmp.name) / "x.jsonl", "short")
+        with self.assertRaises(ValueError):
+            create_server(Path(self.tmp.name) / "x.jsonl", self.token, port=65536)
+        with self.assertRaises(ValueError):
+            create_server(Path(self.tmp.name) / "x.jsonl", self.token, port=True)
+
+    def test_events_reject_malformed_query_without_server_error(self):
+        status, body = self.request("/v1/events?limit", token=self.token)
+        self.assertEqual(status, 400)
+        self.assertEqual(body["reason"], "INVALID_QUERY")
+
+    def test_internal_service_port_is_9880(self):
+        import inspect
+        self.assertEqual(inspect.signature(create_server).parameters["port"].default, 9880)
 
 
 if __name__ == "__main__":
