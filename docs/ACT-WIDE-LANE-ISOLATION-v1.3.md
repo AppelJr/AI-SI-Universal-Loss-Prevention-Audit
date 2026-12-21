@@ -78,7 +78,7 @@ Migration 004 is mandatory. Do not admit application traffic after 003 and befor
 - The trusted key registry requires an ML-DSA-87 primary key and an Ed25519 companion key bound to the same configured owner identity.
 - The external verifier must validate both detached signatures and provenance before inserting the authorization record using the separately provisioned `ulpa_owner_verifier` database role. The migration does not claim to implement or execute that cryptographic verifier.
 - The `ulpa_owner_admin` role provisions trusted public-key identities. No key, identity, allocation, or authorization is seeded by migration.
-- The application role cannot write the trusted-key or authorization tables and cannot call the legacy text-reference authorization functions.
+- The application role receives SELECT-only access to the dashboard evidence relations, cannot write the trusted-key or authorization tables, and cannot call the legacy text-reference authorization functions. The default Studio database login `sovereignty` also receives SELECT-only access for the owner-scoped read API.
 - Authorization consumption and the corresponding transfer/release occur in one database transaction. Replays, expired decisions, inactive keys, mismatched scopes, or absent verifier provisioning fail closed.
 - SCAR events now distinguish a real provider operation (`operation_id`) from a system-originated event (`system_event_id`). No all-zero synthetic operation UUID is valid provenance.
 - Creator identity, authorizer identity, and provenance reference remain separate fields.

@@ -95,12 +95,36 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ulpa_app') THEN
     REVOKE ALL ON ulpa_lane.trusted_owner_key,
       ulpa_lane.verified_owner_authorization FROM ulpa_app;
+    GRANT USAGE ON SCHEMA ulpa_lane TO ulpa_app;
+    GRANT SELECT ON ulpa_lane.lane_meter, ulpa_lane.operation,
+      ulpa_lane.scar_event, ulpa_lane.alert_outbox,
+      ulpa_lane.provider_transfer, ulpa_lane.queue_release,
+      ulpa_lane.trusted_owner_key, ulpa_lane.verified_owner_authorization
+      TO ulpa_app;
     REVOKE ALL ON FUNCTION ulpa_lane.transfer_allowance(
       uuid, uuid, text, text, uuid, uuid, text, bigint, text
     ) FROM ulpa_app;
     REVOKE ALL ON FUNCTION ulpa_lane.release_queue(uuid, uuid, text)
       FROM ulpa_app;
   END IF;
+  -- The Studio backend uses POSTGRES_USER (default: sovereignty). Grant that
+  -- login read-only access as well; the API independently enforces owner scope
+  -- and starts every overview transaction READ ONLY.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sovereignty') THEN
+    GRANT USAGE ON SCHEMA ulpa_lane TO sovereignty;
+    GRANT SELECT ON ulpa_lane.lane_meter, ulpa_lane.operation,
+      ulpa_lane.scar_event, ulpa_lane.alert_outbox,
+      ulpa_lane.provider_transfer, ulpa_lane.queue_release,
+      ulpa_lane.trusted_owner_key, ulpa_lane.verified_owner_authorization
+      TO sovereignty;
+  END IF;
+  -- Also grant the migration principal read access for environments where it
+  -- is the configured Studio database login.
+  EXECUTE format('GRANT USAGE ON SCHEMA ulpa_lane TO %I', current_user);
+  EXECUTE format(
+    'GRANT SELECT ON ulpa_lane.lane_meter, ulpa_lane.operation, ulpa_lane.scar_event, ulpa_lane.alert_outbox, ulpa_lane.provider_transfer, ulpa_lane.queue_release, ulpa_lane.trusted_owner_key, ulpa_lane.verified_owner_authorization TO %I',
+    current_user
+  );
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ulpa_owner_verifier') THEN
     GRANT USAGE ON SCHEMA ulpa_lane TO ulpa_owner_verifier;
     GRANT SELECT ON ulpa_lane.trusted_owner_key TO ulpa_owner_verifier;
