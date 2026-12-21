@@ -73,8 +73,12 @@ systemctl daemon-reload
 systemctl enable --now ulpa.service
 systemctl restart ulpa.service
 TOKEN=$(sed -n 's/^ULPA_API_TOKEN=//p' "$ENV_FILE")
-curl --fail --silent --show-error --connect-timeout 5 --max-time 20 --resolve "$DOMAIN:443:127.0.0.1" -H "Authorization: Bearer $TOKEN" "https://$DOMAIN/health" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("state") == "READY" and d.get("service") == "ULPA"'
+CURL_CONFIG=$(mktemp)
+chmod 0600 "$CURL_CONFIG"
+printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" > "$CURL_CONFIG"
 unset TOKEN
+curl --config "$CURL_CONFIG" --fail --silent --show-error --connect-timeout 5 --max-time 20 --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/health" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("state") == "READY" and d.get("service") == "ULPA"'
+rm -f "$CURL_CONFIG"
 printf 'ULPA native TLS service verified: https://%s/\n' "$DOMAIN"
 printf 'Public listener: configured network interface TCP 443; no loopback proxy or plaintext listener.\n'
 printf 'Ledger: /var/lib/ulpa/invocations.jsonl\n'
