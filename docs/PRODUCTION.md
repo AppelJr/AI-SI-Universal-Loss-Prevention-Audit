@@ -1,57 +1,58 @@
-# ULPA production ingress
+# ULPA native TLS production service
 
-The ULPA API is an internal service, not a public HTTP listener.
+ULPA terminates TLS itself on the configured production network interface. There is no loopback HTTP proxy and no plaintext application listener.
 
-## Production topology
+## Network contract
 
 ```text
-Internet / owner browser
-        |
-        | HTTPS :443 (TLS 1.2/1.3)
-        v
-Nginx TLS ingress
-        |
-        | HTTP over loopback only
-        v
-127.0.0.1:9880  ULPA API
-        |
-        v
-/var/lib/ulpa/invocations.jsonl
+External provider / institution / owner client
+                  |
+                  | TLS 1.2 / TLS 1.3
+                  | TCP 443
+                  v
+       ULPA native TLS listener
+       configured interface :443
+                  |
+                  v
+       authenticated ULPA API
+                  |
+                  v
+       /var/lib/ulpa/invocations.jsonl
 ```
 
-- Public application URL: `https://<configured-public-hostname>/`
-- Public ingress: TCP 443 only for application traffic.
-- TCP 80: permanent redirect to HTTPS; it does not serve the application.
-- Internal ULPA service: `127.0.0.1:9880`; it rejects all non-loopback bind configuration.
-- Existing developer services on 9897, 9898, and 9899 are not changed or reused.
-- The OpenAI project key is not read by this service and is never a bind-host setting.
-- The owner bearer token is generated on the host, stored in `/etc/ulpa/ulpa.env` with root/ULPA-group permissions, and never printed by the installer.
+- Public URL: `https://<production-hostname>/`
+- Application listener: configured network interface, TCP 443.
+- TLS terminates in the ULPA Python service using the configured certificate chain and private key.
+- No Nginx dependency, loopback HTTP proxy, public port 9880, or HTTP fallback.
+- TCP 80 is not opened by this deployment.
+- Existing developer ports 9897, 9898, and 9899 are not modified or reused.
+- The OpenAI project key is not read by the ULPA HTTP service.
+- Startup fails if TLS material is absent or invalid.
 
-## Install on the production host
+## Deploy
 
-Prerequisites: Linux with systemd, Nginx, OpenSSL, curl, Python 3.11+, a DNS record for the public hostname pointing to this host, and a valid TLS certificate whose SAN matches that hostname.
-
-Run from a checked-out copy of this repository:
+Prerequisites: Linux with systemd, Python 3.11+, OpenSSL, curl, iproute2, a public DNS A/AAAA record, a valid full-chain TLS certificate, matching private key, and an external firewall/security-group rule allowing inbound TCP 443.
 
 ```sh
-sudo deploy/production/install.sh <public-hostname> <certificate.pem> <private-key.pem> "$PWD"
+sudo deploy/production/install.sh <production-hostname> <fullchain.pem> <privkey.pem> "$PWD"
 ```
 
-The installer validates the certificate hostname and key pair, installs a dedicated unprivileged `ulpa` service, binds the API only to loopback port 9880, configures Nginx HTTPS ingress on 443, redirects port 80, starts both services, and performs authenticated internal and external HTTPS health checks. It fails rather than creating an HTTP public endpoint when prerequisites are missing.
+The installer validates certificate SAN, expiry and key correspondence; installs protected TLS files; creates a dedicated unprivileged `ulpa` account; grants only `CAP_NET_BIND_SERVICE` to bind TCP 443; installs the service; and performs a certificate-verified HTTPS health check. It refuses to overwrite an existing TCP 443 listener.
 
-The installer does not create DNS records, request certificates, alter the existing 9897–9899 services, merge branches, or claim provider/billing/SCAR certification.
+The installer does not create DNS, issue a certificate, alter firewall rules, or claim that a public health check succeeded from an external network. Certificate renewal must update the deployed certificate files and restart `ulpa.service`; automatic renewal is not configured by this package.
 
-## Operations
+## Service operations
 
 ```sh
 sudo systemctl status ulpa.service
-sudo systemctl status nginx
 sudo journalctl -u ulpa.service --since today
-sudo nginx -t
+sudo ss -ltnp '( sport = :443 )'
 ```
 
-The service does not log request headers, bearer tokens, event bodies, prompts, or completions. The ledger remains metadata-only. A successful HTTPS health check proves the public TLS route and service availability; it does not prove provider billing reconciliation or signed SCAR.
+The service binds to `0.0.0.0:443` by default. Set `ULPA_API_HOST` to a specific assigned interface address where required. `ULPA_ALLOWED_HOSTS` must contain production DNS name(s), comma-separated.
 
-## Evidence gates
+## Security boundary
 
-The API reports provider adapters, billing reconciliation, signed SCAR, and production certification independently. They remain `NOT_CONNECTED`, `NOT_RUN`, or `NOT_CERTIFIED` until their actual integrations pass independent verification. The existing ULPA application ledger uses its currently implemented hash-chain mechanism; it is not upgraded to BLAKE3 or ML-DSA-87 by this deployment package.
+TLS provides transport confidentiality and server authentication when clients validate the real certificate chain. The API additionally requires a bearer token. This implementation does not yet provide institutional OIDC/SAML federation, per-client mTLS identity, tenant isolation certification, FIPS-validated cryptographic module attestation, or sector-specific authorization. Those remain separate release gates for regulated deployments.
+
+Provider adapters, authoritative billing reconciliation, and signed production SCAR remain `NOT_CONNECTED` / `NOT_RUN` until independently integrated and verified. A successful HTTPS health check proves only that the TLS listener and health endpoint work.
