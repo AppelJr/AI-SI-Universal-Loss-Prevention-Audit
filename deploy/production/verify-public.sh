@@ -2,13 +2,13 @@
 set -Eeuo pipefail
 umask 077
 
-DOMAIN=\${1:-}
+DOMAIN=${1:-}
 [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ && "$DOMAIN" != *..* && "$DOMAIN" != .* && "$DOMAIN" != *. ]] || {
   echo "Usage: ULPA_PROBE_TOKEN=<secret> $0 <production-hostname>" >&2
   exit 64
 }
-: "\${ULPA_PROBE_TOKEN:?ULPA_PROBE_TOKEN is required through the environment}"
-[[ "\${#ULPA_PROBE_TOKEN}" -ge 32 ]] || { echo "ULPA_PROBE_TOKEN must be at least 32 bytes." >&2; exit 65; }
+: "${ULPA_PROBE_TOKEN:?ULPA_PROBE_TOKEN is required through the environment}"
+[[ "${#ULPA_PROBE_TOKEN}" -ge 32 ]] || { echo "ULPA_PROBE_TOKEN must be at least 32 bytes." >&2; exit 65; }
 for command_name in getent curl python3; do
   command -v "$command_name" >/dev/null || { echo "Required command missing: $command_name" >&2; exit 69; }
 done
@@ -42,8 +42,8 @@ RESPONSE=$(curl --config "$CONFIG" --fail --silent --show-error \
   --connect-timeout 8 --max-time 25 --tlsv1.2 --tls-max 1.3 \
   --write-out '\nHTTP_CODE=%{http_code}\nTLS_VERIFY=%{ssl_verify_result}\nREMOTE_IP=%{remote_ip}\nTLS_CONNECT_SECONDS=%{time_appconnect}\n' \
   "https://$DOMAIN/health")
-BODY=\${RESPONSE%%$'\nHTTP_CODE='*}
-META=\${RESPONSE#*$'\nHTTP_CODE='}
+BODY=${RESPONSE%%$'\nHTTP_CODE='*}
+META=${RESPONSE#*$'\nHTTP_CODE='}
 grep -q '^HTTP_CODE=200$' <<< "$META" || { echo "EXTERNAL_HTTPS=FAIL" >&2; exit 1; }
 grep -q '^TLS_VERIFY=0$' <<< "$META" || { echo "CERTIFICATE_VALIDATION=FAIL" >&2; exit 1; }
 grep -Eq '^REMOTE_IP=[0-9a-fA-F:.]+$' <<< "$META" || { echo "REMOTE_ENDPOINT=FAIL" >&2; exit 1; }
