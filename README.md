@@ -65,7 +65,7 @@ Install on a Linux/systemd host with Python 3.11+, OpenSSL, curl, iproute2, publ
 sudo deploy/production/install.sh <production-hostname> <fullchain.pem> <privkey.pem> "$PWD"
 ```
 
-The installer validates certificate SAN, expiry and key match; installs protected TLS files; configures the service to bind the network interface on 443; grants only the low-port bind capability; starts the service; and performs a certificate-verified HTTPS health check. See [docs/PRODUCTION.md](docs/PRODUCTION.md).
+The installer validates certificate SAN, expiry and key match; checks port availability before mutation; stages a release; installs protected TLS files; configures the service to bind the network interface on 443; starts the systemd service; and verifies the live listener, service identity, effective bind capability, and local certificate-validated TLS health. It rolls back the prior service configuration if activation or verification fails. This is local runtime evidence, not public reachability. Run [the independent public probe](deploy/production/verify-public.sh) from a separate network to verify public DNS, certificate validation, external TLS, and authenticated health. See [docs/PRODUCTION.md](docs/PRODUCTION.md).
 
 The browser bearer token remains in memory only. API data routes require authentication. The server does not log request headers or bodies.
 
