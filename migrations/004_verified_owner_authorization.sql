@@ -32,7 +32,7 @@ ALTER TABLE ulpa_lane.scar_event
 
 CREATE TABLE IF NOT EXISTS ulpa_lane.trusted_owner_key (
   key_id text PRIMARY KEY CHECK (length(key_id) BETWEEN 1 AND 256),
-  owner_identity text NOT NULL CHECK (length(owner_identity) BETWEEN 1 AND 256),
+  owner_identity text NOT NULL CHECK (length(owner_identity) BETWEEN 1 AND 256 AND btrim(owner_identity) <> ''),
   algorithm text NOT NULL CHECK (algorithm IN ('ML-DSA-87', 'Ed25519')),
   active boolean NOT NULL DEFAULT true,
   provisioned_at timestamptz NOT NULL DEFAULT clock_timestamp()
@@ -52,14 +52,14 @@ CREATE TABLE IF NOT EXISTS ulpa_lane.verified_owner_authorization (
   operation_id uuid,
   unit text NOT NULL CHECK (unit IN ('tokens', 'compute_seconds')),
   amount bigint,
-  creator_identity text NOT NULL,
-  authorizer_identity text NOT NULL,
-  provenance_ref text NOT NULL,
+  creator_identity text NOT NULL CHECK (length(creator_identity) BETWEEN 1 AND 256 AND btrim(creator_identity) <> ''),
+  authorizer_identity text NOT NULL CHECK (length(authorizer_identity) BETWEEN 1 AND 256 AND btrim(authorizer_identity) <> ''),
+  provenance_ref text NOT NULL CHECK (length(provenance_ref) BETWEEN 1 AND 512 AND btrim(provenance_ref) <> ''),
   signer_key_id text NOT NULL REFERENCES ulpa_lane.trusted_owner_key(key_id),
   signature_digest text NOT NULL CHECK (length(signature_digest) BETWEEN 32 AND 256),
   companion_key_id text NOT NULL REFERENCES ulpa_lane.trusted_owner_key(key_id),
   companion_signature_digest text NOT NULL CHECK (length(companion_signature_digest) BETWEEN 32 AND 256),
-  verifier_id text NOT NULL,
+  verifier_id text NOT NULL CHECK (length(verifier_id) BETWEEN 1 AND 256 AND btrim(verifier_id) <> ''),
   verified_at timestamptz NOT NULL,
   expires_at timestamptz NOT NULL,
   consumed_at timestamptz,
@@ -171,6 +171,7 @@ BEGIN
        OR v_auth.provider_id IS NOT NULL
        OR v_auth.operation_id IS NOT NULL
        OR v_auth.consumed_at IS NOT NULL
+       OR v_auth.verified_at > clock_timestamp()
        OR v_auth.expires_at <= clock_timestamp()
        OR NOT EXISTS (
          SELECT 1 FROM ulpa_lane.trusted_owner_key k
