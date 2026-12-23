@@ -59,6 +59,27 @@ class TurnCorrelationTests(unittest.TestCase):
         self.assertEqual(parsed.session_ref, session_ref)
         self.assertEqual(parsed.turn_sequence, 7)
 
+    def test_ledger_sequence_envelope_is_accepted_for_node_interop(self):
+        event = AuditEvent.from_mapping({
+            "schema_version": "ulpa.event/1.1",
+            "event_id": str(uuid4()),
+            "observed_at": "2026-12-22T00:00:00Z",
+            "invocation_ref": str(uuid4()),
+            "question_ref": str(uuid4()),
+            "provider": "local-inference-adapter",
+            "model": "local-text",
+            "event_type": "PROVIDER_INVOCATION",
+            "invocation_status": "PASS",
+            "evidence_status": "UNVERIFIABLE",
+            "session_ref": str(uuid4()),
+            "turn_ref": str(uuid4()),
+            "turn_sequence": 1,
+            "sequence": 1,
+            "currency": "USD",
+            "billing_status": "UNVERIFIABLE",
+        })
+        self.assertEqual(event.sequence, 1)
+
     def test_partial_turn_context_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "supplied together"):
             self.recorder.invoke(
