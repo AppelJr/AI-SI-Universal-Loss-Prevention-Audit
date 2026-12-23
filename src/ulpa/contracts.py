@@ -41,7 +41,8 @@ _ALLOWED = frozenset({
     "input_tokens", "output_tokens", "cached_input_tokens", "discarded_tokens",
     "correction_tokens", "reply_count", "retry_count", "cost_microunits", "currency",
     "measurement_source", "evidence_ref", "evidence_granularity",
-    "billing_evidence_kind", "billing_evidence_ref",
+    "billing_evidence_kind", "billing_evidence_ref", "session_ref", "turn_ref",
+    "turn_sequence", "billing_status",
 })
 _SENSITIVE = frozenset({
     "prompt", "completion", "response", "request", "messages", "message", "content",
@@ -90,6 +91,10 @@ class AuditEvent:
     evidence_granularity: EvidenceGranularity | None = None
     billing_evidence_kind: BillingEvidenceKind | None = None
     billing_evidence_ref: str | None = None
+    session_ref: str | None = None
+    turn_ref: str | None = None
+    turn_sequence: int | None = None
+    billing_status: str = "UNVERIFIABLE"
     schema_version: str = "ulpa.event/1.0"
 
     def __post_init__(self) -> None:
@@ -105,8 +110,18 @@ class AuditEvent:
             raise ValueError("model must be a non-empty exact model identifier")
         if not isinstance(self.event_type, str) or not self.event_type or len(self.event_type) > 128:
             raise ValueError("event_type must be a non-empty event identifier")
-        if self.schema_version != "ulpa.event/1.0":
+        if self.schema_version not in {"ulpa.event/1.0", "ulpa.event/1.1"}:
             raise ValueError("unsupported schema_version")
+        if self.schema_version == "ulpa.event/1.1":
+            if self.session_ref is None or self.turn_ref is None or self.turn_sequence is None:
+                raise ValueError("ulpa.event/1.1 requires session_ref, turn_ref, and turn_sequence")
+            _opaque_ref(self.session_ref, "session_ref")
+            _opaque_ref(self.turn_ref, "turn_ref")
+            _count(self.turn_sequence, "turn_sequence")
+        if self.billing_status not in {"VERIFIED", "PENDING", "UNVERIFIABLE", "NOT_APPLICABLE"}:
+            raise ValueError("billing_status must be VERIFIED, PENDING, UNVERIFIABLE, or NOT_APPLICABLE")
+        if self.billing_status == "VERIFIED" and self.cost_microunits is None:
+            raise ValueError("VERIFIED billing requires a measured cost")
         if not isinstance(self.invocation_status, InvocationStatus):
             raise ValueError("invocation_status must be a supported status")
         if not isinstance(self.evidence_status, EvidenceStatus):
@@ -127,7 +142,7 @@ class AuditEvent:
             raise ValueError("observed_at must include timezone")
         for field in ("input_tokens", "output_tokens", "cached_input_tokens",
                       "discarded_tokens", "correction_tokens", "reply_count",
-                      "retry_count", "cost_microunits"):
+                      "retry_count", "cost_microunits", "turn_sequence"):
             _count(getattr(self, field), field)
         if self.measurement_source is not None and (
             not isinstance(self.measurement_source, str)
@@ -221,13 +236,15 @@ class AuditEvent:
                 self.billing_evidence_kind.value if self.billing_evidence_kind is not None else None
             ),
             "billing_evidence_ref": self.billing_evidence_ref,
+            "session_ref": self.session_ref, "turn_ref": self.turn_ref,
+            "turn_sequence": self.turn_sequence, "billing_status": self.billing_status,
         }
 
     @staticmethod
     def now_utc() -> str:
         return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
-# ULPA-FIN-001 is additive: the ulpa.event/1.0 AuditEvent schema above is unchanged.
+# ULPA-FIN-001 is additive. ulpa.event/1.1 adds turn/session correlation and explicit billing status while retaining 1.0 compatibility.
 from .financial import (
     BillingEvidence, EvidenceClass, EvidenceSource, FinancialContractError,
     FinancialEvent, FinancialLane, FinancialMeasure, SavingsAssessment,
