@@ -32,9 +32,9 @@ class RuntimeAuditWriteError(RuntimeAuditError):
 
 
 class InvocationContext:
-    __slots__ = ("invocation_ref", "question_ref", "provider", "model")
+    __slots__ = ("invocation_ref", "question_ref", "provider", "model", "session_ref", "turn_ref", "turn_sequence")
 
-    def __init__(self, *, question_ref: str, provider: str, model: str) -> None:
+    def __init__(self, *, question_ref: str, provider: str, model: str, session_ref: str | None = None, turn_ref: str | None = None, turn_sequence: int | None = None) -> None:
         if not isinstance(question_ref, str) or not question_ref:
             raise ValueError("question_ref is required")
         if not isinstance(provider, str) or not provider:
@@ -45,6 +45,12 @@ class InvocationContext:
         self.question_ref = question_ref
         self.provider = provider
         self.model = model
+        self.session_ref = session_ref
+        self.turn_ref = turn_ref
+        self.turn_sequence = turn_sequence
+        if any(value is not None for value in (session_ref, turn_ref, turn_sequence)):
+            if not session_ref or not turn_ref or isinstance(turn_sequence, bool) or not isinstance(turn_sequence, int) or turn_sequence < 1:
+                raise ValueError("session_ref, turn_ref, and positive turn_sequence must be supplied together")
 
 
 EventFactory = Callable[[InvocationContext, str, str, Any, BaseException | None], AuditEvent]
@@ -101,6 +107,20 @@ class ProviderInvocationRecorder:
                 raise ValueError("event identity/provider/model mismatch")
             if error is not None and event.invocation_status == InvocationStatus.PASS:
                 raise ValueError("failed provider call cannot be recorded as PASS")
+            if context.session_ref is not None:
+                if event.schema_version == "ulpa.event/1.1" and (
+                    event.session_ref != context.session_ref
+                    or event.turn_ref != context.turn_ref
+                    or event.turn_sequence != context.turn_sequence
+                ):
+                    raise ValueError("event turn/session correlation mismatch")
+                event = replace(
+                    event,
+                    session_ref=context.session_ref,
+                    turn_ref=context.turn_ref,
+                    turn_sequence=context.turn_sequence,
+                    schema_version="ulpa.event/1.1",
+                )
             if event.evidence_status == EvidenceStatus.VERIFIED:
                 if evidence_verifier is None or evidence_verifier(event) is not True:
                     event = replace(
@@ -125,10 +145,13 @@ class ProviderInvocationRecorder:
         call: Callable[[], Any],
         event_factory: EventFactory,
         evidence_verifier: EvidenceVerifier | None = None,
+        session_ref: str | None = None,
+        turn_ref: str | None = None,
+        turn_sequence: int | None = None,
     ) -> Any:
         if not callable(call) or not callable(event_factory):
             raise TypeError("call and event_factory must be callable")
-        context = InvocationContext(question_ref=question_ref, provider=provider, model=model)
+        context = InvocationContext(question_ref=question_ref, provider=provider, model=model, session_ref=session_ref, turn_ref=turn_ref, turn_sequence=turn_sequence)
         started, result, error = self._now(), None, None
         try:
             result = call()
@@ -152,10 +175,13 @@ class ProviderInvocationRecorder:
         call: Callable[[], Any],
         event_factory: EventFactory,
         evidence_verifier: EvidenceVerifier | None = None,
+        session_ref: str | None = None,
+        turn_ref: str | None = None,
+        turn_sequence: int | None = None,
     ) -> Any:
         if not callable(call) or not callable(event_factory):
             raise TypeError("call and event_factory must be callable")
-        context = InvocationContext(question_ref=question_ref, provider=provider, model=model)
+        context = InvocationContext(question_ref=question_ref, provider=provider, model=model, session_ref=session_ref, turn_ref=turn_ref, turn_sequence=turn_sequence)
         started, result, error = self._now(), None, None
         try:
             pending = call()
