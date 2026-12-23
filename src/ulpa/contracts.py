@@ -42,7 +42,7 @@ _ALLOWED = frozenset({
     "correction_tokens", "reply_count", "retry_count", "cost_microunits", "currency",
     "measurement_source", "evidence_ref", "evidence_granularity",
     "billing_evidence_kind", "billing_evidence_ref", "session_ref", "turn_ref",
-    "turn_sequence", "billing_status",
+    "turn_sequence", "billing_status", "sequence",
 })
 _SENSITIVE = frozenset({
     "prompt", "completion", "response", "request", "messages", "message", "content",
@@ -95,6 +95,7 @@ class AuditEvent:
     turn_ref: str | None = None
     turn_sequence: int | None = None
     billing_status: str = "UNVERIFIABLE"
+    sequence: int | None = None
     schema_version: str = "ulpa.event/1.0"
 
     def __post_init__(self) -> None:
@@ -142,7 +143,7 @@ class AuditEvent:
             raise ValueError("observed_at must include timezone")
         for field in ("input_tokens", "output_tokens", "cached_input_tokens",
                       "discarded_tokens", "correction_tokens", "reply_count",
-                      "retry_count", "cost_microunits", "turn_sequence"):
+                      "retry_count", "cost_microunits", "turn_sequence", "sequence"):
             _count(getattr(self, field), field)
         if self.measurement_source is not None and (
             not isinstance(self.measurement_source, str)
@@ -218,7 +219,7 @@ class AuditEvent:
         return cls(**values)
 
     def to_mapping(self) -> dict[str, Any]:
-        return {
+        mapping = {
             "schema_version": self.schema_version, "event_id": self.event_id,
             "observed_at": self.observed_at, "invocation_ref": self.invocation_ref,
             "question_ref": self.question_ref, "provider": self.provider, "model": self.model,
@@ -239,6 +240,9 @@ class AuditEvent:
             "session_ref": self.session_ref, "turn_ref": self.turn_ref,
             "turn_sequence": self.turn_sequence, "billing_status": self.billing_status,
         }
+        if self.sequence is not None:
+            mapping["sequence"] = self.sequence
+        return mapping
 
     @staticmethod
     def now_utc() -> str:
