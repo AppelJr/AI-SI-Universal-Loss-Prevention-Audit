@@ -34,8 +34,12 @@ def _canonical(value: dict[str, Any]) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
-def _hash(body: dict[str, Any]) -> str:
-    return blake3(_canonical(body)).hexdigest()
+def _hash(body: dict[str, Any], profile: str = _BLAKE3_PROFILE) -> str:
+    if profile == _BLAKE3_PROFILE:
+        return blake3(_canonical(body)).hexdigest()
+    if profile == _LEGACY_SHA256_PROFILE:
+        return hashlib.sha256(_canonical(body)).hexdigest()
+    raise ValueError(f"unsupported ULPA hash profile: {profile}")
 
 
 class HashChainLedger:
@@ -54,8 +58,9 @@ class HashChainLedger:
                 raise LedgerVerificationError("; ".join(state.errors))
             body = event.to_mapping()
             body["hash_algorithm"] = "blake3"
+            body["hash_profile"] = _BLAKE3_PROFILE
             body["prev_hash"] = state.head_hash
-            entry = {**body, "entry_hash": _hash(body)}
+            entry = {**body, "entry_hash": _hash(body, _BLAKE3_PROFILE)}
             line = _canonical(entry) + b"\n"
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
@@ -70,7 +75,8 @@ class HashChainLedger:
     def verify(self) -> LedgerVerification:
         if not self.path.exists():
             return LedgerVerification(True, 0, _GENESIS)
-        previous, count, errors = _GENESIS, 0, []
+        previous, count, errors = None, 0, []
+        active_profile = None
         try:
             with self.path.open("rb") as stream:
                 for number, raw in enumerate(stream, 1):
@@ -85,20 +91,34 @@ class HashChainLedger:
                     if not isinstance(entry, dict):
                         errors.append(f"line {number}: record is not an object")
                         break
-                    if entry.get("hash_algorithm") != "blake3":
-                        errors.append(f"line {number}: non-BLAKE3 application ledger record rejected")
+                    if "hash_profile" not in entry and "hash_algorithm" not in entry:
+                        profile = _LEGACY_SHA256_PROFILE
+                    elif entry.get("hash_algorithm") == "blake3" and entry.get("hash_profile") == _BLAKE3_PROFILE:
+                        profile = _BLAKE3_PROFILE
+                    else:
+                        errors.append(f"line {number}: unknown or forbidden application-ledger hash profile")
                         break
+                    if active_profile is None:
+                        previous = _LEGACY_GENESIS if profile == _LEGACY_SHA256_PROFILE else _GENESIS
+                        active_profile = profile
+                    elif active_profile == _BLAKE3_PROFILE and profile == _LEGACY_SHA256_PROFILE:
+                        errors.append(f"line {number}: hash-profile downgrade rejected")
+                        break
+                    elif active_profile == _LEGACY_SHA256_PROFILE and profile == _BLAKE3_PROFILE:
+                        active_profile = _BLAKE3_PROFILE
                     digest, prior = entry.get("entry_hash"), entry.get("prev_hash")
                     body = {k: v for k, v in entry.items() if k != "entry_hash"}
                     if prior != previous:
                         errors.append(f"line {number}: previous hash mismatch")
                         break
-                    if not isinstance(digest, str) or digest != _hash(body):
+                    if not isinstance(digest, str) or digest != _hash(body, profile):
                         errors.append(f"line {number}: entry hash mismatch")
                         break
                     previous, count = digest, count + 1
         except OSError as exc:
             errors.append(f"ledger read failed: {type(exc).__name__}")
+        if previous is None:
+            previous = _GENESIS
         return LedgerVerification(not errors, count, previous, tuple(errors))
 
     def iter_entries(self) -> Iterator[dict[str, Any]]:
@@ -126,7 +146,7 @@ class HashChainLedger:
             "discarded_tokens", "correction_tokens", "reply_count", "retry_count",
         )
         for line_number, entry in enumerate(self.iter_entries(), 1):
-            payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash", "hash_algorithm"}}
+            payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash", "hash_algorithm", "hash_profile"}}
             try:
                 event = AuditEvent.from_mapping(payload)
             except (TypeError, ValueError) as exc:
