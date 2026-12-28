@@ -6,7 +6,7 @@
 |---|---|---|
 | Numeric hash-chain ledger | `ulpa.HashChainLedger` | Append-only BLAKE3-only chain of allowlisted invocation metrics |
 | Runtime recorder | `ulpa.ProviderInvocationRecorder` | Records metadata around actual provider calls |
-| Signed SCAR ledger | GateOne `SCARLedger` / `PersistentSCARLedger` | Device-owned signed audit events |
+| Signed SCAR ledger | GateOne `SCARLedger` / `PersistentSCARLedger` | Device-owned signed audit events; new event-chain hashes are BLAKE3-512, legacy SHA3-512 records are read/verified only; current event signer is Ed25519 |
 | Independent verifier | Device/GateOne integration | Verifies the exact returned SCAR event and signature |
 
 ## Required sequence
@@ -14,8 +14,8 @@
 1. The serving adapter invokes the real provider through `ProviderInvocationRecorder`.
 2. ULPA validates the metadata-only `AuditEvent` and appends it to the BLAKE3-only `HashChainLedger`.
 3. If a signed SCAR sink is configured, ULPA requires an independent `scar_verifier` callback.
-4. The sink appends the allowlisted numeric event.
-5. The verifier validates the exact event returned by the sink against the configured trust root.
+4. The sink appends the allowlisted numeric event under the GateOne BLAKE3-512 SCAR event-chain profile.
+5. The verifier validates the exact returned event and its current Ed25519 signature against the configured trust root.
 6. Only a verifier result that is exactly boolean `True` produces `AttestationStatus.VERIFIED`.
 
 A truthy `signature` field, non-empty signature string, event hash, or successful append is not cryptographic verification. If the sink exists but no verifier is configured, the status is `BLOCKED` and the append is withheld. If no sink exists, the status is `NOT_RUN`.
@@ -43,7 +43,7 @@ recorder = ProviderInvocationRecorder(
 )
 ```
 
-The import path and verifier function above are an integration contract illustration, not evidence that the target GateOne package exports that exact symbol. Confirm the installed GateOne API before enabling this adapter. If the integration cannot provide an independent verifier, signed attestation remains BLOCKED/NOT_RUN; do not substitute a test double.
+The import path and verifier function above are an integration contract illustration, not evidence that the target GateOne package exports that exact symbol. Confirm the installed GateOne API before enabling this adapter. New GateOne SCAR appends must return `hash_algorithm == BLAKE3-512`; historical SHA3-512 entries remain read/verify-only and are never rewritten. If the integration cannot provide an independent verifier, signed attestation remains BLOCKED/NOT_RUN; do not substitute a test double.
 
 ## Status matrix
 
@@ -56,6 +56,7 @@ The import path and verifier function above are an integration contract illustra
 | Independent signature verification | Required callback; not provided by this repository |
 | ML-DSA-87 SCAR event signature | NOT_IMPLEMENTED in inspected sink; authorization receipt is separate |
 | Live provider instrumentation | Not connected by this repository |
+| SCAR event signature profile | Ed25519 in the inspected GateOne RootOfTrust implementation; no ML-DSA SCAR event signature or dual-sign claim |
 | Production cryptographic attestation | NOT_RUN until device integration executes against real keys and verifier |
 
 Unit tests in this repository validate state transitions and fail-closed behavior. They do not validate ML-DSA, ED25519, GateOne key custody, or a live provider.
