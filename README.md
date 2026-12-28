@@ -9,7 +9,7 @@ The repository ledger and the separately captured iSH device-signing evidence ar
 
 | Evidence surface | Algorithm / mechanism | Current status | What it establishes |
 |---|---|---|---|
-| ULPA application ledger (`src/ulpa/ledger.py`) | SHA-256 append-only JSONL hash chain | Implemented; integrity is locally verifiable when a ledger exists | Ledger continuity and tamper detection relative to the retained chain; not signer identity or provider origin |
+| ULPA application ledgers (`src/ulpa/ledger.py`, `src/ulpa/financial.py`) | BLAKE3-only append-only JSONL hash chains | Implemented on feature branch; runtime verification pending | Ledger continuity and tamper detection relative to retained chain; not signer identity or provider origin |
 | Device-side SCAR event (`scar-event.json`) | OpenSSH Ed25519, namespace `scar` | Signature verification and tamper rejection are evidenced in the supplied iSH transcript | Authenticity/integrity of that specific signed event under the listed trusted signer |
 | Device attribution receipt and final-seal artifacts | Ed25519 / SHA3-512 artifact digests | Reported verified by the owner; the supplied final-seal excerpt includes digests and final status but not the verifier success line | Evidence limited to those named device artifacts; not proof of ULPA runtime integration |
 | ULPA-to-GateOne signed SCAR adapter (`src/ulpa/attestation.py`, `src/ulpa/runtime.py`) | Sink contract plus independent verifier callback | Integration boundary implemented; live durable sink and independent production verifier NOT_RUN / NOT_VERIFIED | No claim that production ULPA invocations currently reach a persistent, owner-rooted signed SCAR ledger |
