@@ -37,7 +37,7 @@ class _SignedShapeSink:
         self.appended = True
         class Event:
             sequence = 3
-            event_hash = "deadbeef"
+            event_hash = "d" * 128
             hash_algorithm = "BLAKE3-512"
             signature = "signature-shaped-test-fixture-not-cryptographic-proof"
         return Event()
@@ -80,6 +80,20 @@ class AttestationTests(unittest.TestCase):
         self.assertTrue(receipt.signature_present)
         self.assertEqual(receipt.sequence, 3)
         self.assertEqual(receipt.hash_algorithm, "BLAKE3-512")
+
+    def test_256_bit_digest_cannot_claim_blake3_512(self) -> None:
+        class ShortDigestSink:
+            def append_event(self, event_type, *, actor, metadata, **kwargs):
+                class Event:
+                    sequence = 5
+                    event_hash = "a" * 64
+                    hash_algorithm = "BLAKE3-512"
+                    signature = "signature-shaped-test-fixture"
+                return Event()
+
+        receipt = attest_numeric_event(ShortDigestSink(), {"event_id": "x"}, lambda event: True)
+        self.assertEqual(receipt.status, AttestationStatus.FAILED)
+        self.assertIn("512-bit", receipt.reason)
 
     def test_sha3_legacy_or_unknown_profile_cannot_be_claimed_as_new_scar(self) -> None:
         class LegacyProfileSink:

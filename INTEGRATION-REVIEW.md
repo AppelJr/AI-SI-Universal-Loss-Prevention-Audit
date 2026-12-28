@@ -30,7 +30,7 @@ The target workflows fetch the exact SHA-256 commit using native Git. They do no
 The device-side Ed25519 evidence supplied in the iSH recovery transcript and the ULPA application ledger are separate systems:
 
 - The device transcript contains a successful OpenSSH Ed25519 verification for the named `scar-event.json` under namespace `scar`, and a tamper-test rejection for the modified event. The owner reports the attribution receipt and final-seal signature checks as completed; the supplied final-seal excerpt includes SHA3-512 digests and a final status line, but not the verifier's success line.
-- ULPA's `HashChainLedger` remains a SHA-256 JSONL integrity chain. Its verifier establishes chain continuity only; it does not authenticate a signer or provider.
+- ULPA's invocation and identity-financial application ledgers use BLAKE3-only JSONL integrity chains; non-BLAKE3 records are rejected. Its verifier establishes chain continuity only; it does not authenticate a signer or provider.
 - `src/ulpa/attestation.py` defines the signed-SCAR sink and independent-verifier boundary. `src/ulpa/runtime.py` can call that boundary when a sink and verifier are configured. This code does not establish that a persistent GateOne sink, owner-rooted trust configuration, and independent verifier are connected in the live serving runtime.
 - Therefore, device-artifact signature verification may be reported as device evidence, while ULPA production signed-SCAR integration remains NOT_RUN / NOT_VERIFIED until the actual runtime connection and restart-time verification are demonstrated.
 
@@ -76,3 +76,10 @@ The feature branch adds a separate `ulpa.financial/1.0` contract without changin
 | New financial acceptance tests | PASS — 60 tests executed | `tests/test_financial.py` plus existing suite; ULPA tests run 113 / job 152374332960, `Ran 60 tests` / `OK`; repository watchdog, SCAR, and runtime conformance also PASS on commit `3b0130e2e0e48ea0a4fef851e88098d6250e1d4f05f8457afab15db48ce14481` |
 
 The tests use local deterministic fixtures only for contract and arithmetic checks. They do not simulate provider integrations, billing exports, or production signatures. A unit-test PASS cannot advance provider evidence or production SCAR gates.
+
+
+## Application hash policy reconciliation
+
+The ULPA invocation ledger and identity-financial ledger use BLAKE3 for genesis, record hashes, and identity-derived storage paths. Their verifiers reject records without the explicit BLAKE3 profile; historical SHA-256 application records are not silently accepted or migrated. Preserve legacy bytes separately. Any migration requires separate authorization and provenance-preserving verification. SHA-256 is limited to GitHub Actions/workflow-job and Git object/build provenance checks.
+
+GateOne SCAR new-event profile is BLAKE3-512. The currently inspected event signer remains Ed25519. ML-DSA-87 plus Ed25519 dual signing of SCAR events remains NOT_IMPLEMENTED / NOT_VERIFIED; the separate ML-DSA authorization-receipt path does not satisfy that requirement.

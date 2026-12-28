@@ -1,7 +1,6 @@
 """Append-only JSONL hash chain; integrity is not signer or provider authentication."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import threading
@@ -9,11 +8,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
+from blake3 import blake3
+
 from .contracts import AuditEvent
 from .diamond import verify_invocation
 from .pricing import RateCard
 
-_GENESIS = "0" * 64
+_GENESIS = blake3(b"ULPA-LEDGER-GENESIS/2").hexdigest()
 _LOCK = threading.RLock()
 
 
@@ -34,7 +35,7 @@ def _canonical(value: dict[str, Any]) -> bytes:
 
 
 def _hash(body: dict[str, Any]) -> str:
-    return hashlib.sha256(_canonical(body)).hexdigest()
+    return blake3(_canonical(body)).hexdigest()
 
 
 class HashChainLedger:
@@ -52,6 +53,7 @@ class HashChainLedger:
             if not state.valid:
                 raise LedgerVerificationError("; ".join(state.errors))
             body = event.to_mapping()
+            body["hash_algorithm"] = "blake3"
             body["prev_hash"] = state.head_hash
             entry = {**body, "entry_hash": _hash(body)}
             line = _canonical(entry) + b"\n"
@@ -82,6 +84,9 @@ class HashChainLedger:
                         break
                     if not isinstance(entry, dict):
                         errors.append(f"line {number}: record is not an object")
+                        break
+                    if entry.get("hash_algorithm") != "blake3":
+                        errors.append(f"line {number}: non-BLAKE3 application ledger record rejected")
                         break
                     digest, prior = entry.get("entry_hash"), entry.get("prev_hash")
                     body = {k: v for k, v in entry.items() if k != "entry_hash"}
@@ -121,7 +126,7 @@ class HashChainLedger:
             "discarded_tokens", "correction_tokens", "reply_count", "retry_count",
         )
         for line_number, entry in enumerate(self.iter_entries(), 1):
-            payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash"}}
+            payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash", "hash_algorithm"}}
             try:
                 event = AuditEvent.from_mapping(payload)
             except (TypeError, ValueError) as exc:

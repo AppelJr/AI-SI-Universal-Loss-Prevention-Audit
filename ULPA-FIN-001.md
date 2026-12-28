@@ -5,6 +5,10 @@
 **Compatibility:** Existing `ulpa.event/1.0` is unchanged and remains readable. Financial events use a separate strict schema.  
 **Implementation status:** Feature-branch implementation; not production-certified.
 
+## Cryptographic ledger profile
+
+The application ledger uses BLAKE3 for its genesis, per-record hash chain, and identity-derived storage path. Non-BLAKE3 application records are rejected; SHA-256 is not a financial-ledger fallback. SHA-256 is reserved for GitHub Actions/workflow-job and Git object/build provenance checks. Historical non-BLAKE3 ledger bytes must be preserved separately; migration requires separate authorization and provenance-preserving verification.
+
 ## Non-negotiable invariants
 
 1. Every financial event has exactly one opaque `identity_id`.

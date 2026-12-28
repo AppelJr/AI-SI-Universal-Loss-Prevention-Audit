@@ -70,6 +70,21 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(result.entries, 2)
             self.assertEqual(len(result.head_hash), 64)
 
+    def test_new_entries_are_b3_and_sha256_records_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "events.jsonl"
+            ledger = HashChainLedger(path)
+            entry = ledger.append(event())
+            self.assertEqual(entry["hash_algorithm"], "blake3")
+            self.assertEqual(len(entry["entry_hash"]), 64)
+            self.assertTrue(ledger.verify().valid)
+
+            legacy = {"hash_algorithm": "sha256", "prev_hash": "0" * 64, "entry_hash": "0" * 64}
+            path.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+            result = ledger.verify()
+            self.assertFalse(result.valid)
+            self.assertIn("non-BLAKE3", " ".join(result.errors))
+
     def test_detects_tampering(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "events.jsonl"
