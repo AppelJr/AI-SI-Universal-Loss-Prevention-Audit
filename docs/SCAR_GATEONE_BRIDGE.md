@@ -67,4 +67,4 @@ Unit tests in this repository validate state transitions and fail-closed behavio
 - ULPA invocation and identity-financial application ledgers use BLAKE3 only. Non-BLAKE3 records are rejected; no SHA-256 application-ledger fallback exists.
 - GateOne SCAR new-event appends must report `BLAKE3-512`. Historical SHA3-512 entries cannot satisfy a new append.
 - The inspected GateOne SCAR event signer is Ed25519. ML-DSA-87 authorization receipts are separate. ML-DSA-87-primary plus Ed25519-companion SCAR event signing is NOT_IMPLEMENTED / NOT_VERIFIED.
-- SHA-256 remains limited to GitHub Actions/workflow-job and Git object/build provenance checks.
+- SHA-256 is reserved solely for exact-byte integrity checks of YAML/YML workflow files; it is not an application-ledger hash or fallback.

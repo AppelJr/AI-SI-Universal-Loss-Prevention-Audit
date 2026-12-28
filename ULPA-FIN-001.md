@@ -7,11 +7,7 @@
 
 ## Cryptographic ledger profile
 
-The application ledger uses BLAKE3 for its genesis, per-record hash chain, and identity-derived storage path. Non-BLAKE3 application records are rejected; SHA-256 is not a financial-ledger fallback. SHA-256 is reserved for GitHub Actions/workflow-job and Git object/build provenance checks. Historical non-BLAKE3 ledger bytes must be preserved separately; migration requires separate authorization and provenance-preserving verification.
-
-## Cryptographic ledger profile
-
-The application ledger uses BLAKE3 for its genesis, per-record hash chain, and identity-derived storage path. Non-BLAKE3 application records are rejected; SHA-256 is not a financial-ledger fallback. SHA-256 is reserved for GitHub Actions/workflow-job and Git object/build provenance checks. Historical non-BLAKE3 ledger bytes must be preserved separately; migration requires separate authorization and provenance-preserving verification.
+The ULPA financial application ledger uses BLAKE3 (the current implementation emits the default 256-bit digest) for its genesis and per-record hash chain. New financial-ledger records use the versioned BLAKE3-256 profile. Existing unversioned BLAKE3 records remain verifiable under their legacy profile. Existing unversioned SHA-256 records are read/verify-only under the named legacy compatibility profile; no new SHA-256 ledger records may be appended. Preserve historical ledger bytes; do not rewrite or silently migrate them. If the legacy verifier is unavailable, report BLOCKED/UNVERIFIABLE. SHA-256 is otherwise reserved solely for exact-byte integrity checks of YAML/YML workflow files.
 
 ## Non-negotiable invariants
 

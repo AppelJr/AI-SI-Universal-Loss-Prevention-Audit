@@ -151,7 +151,7 @@ The zeroes above are illustrative envelope defaults only; production adapters mu
 
 The v2.4.0 browser draft's PBKDF2-derived HMAC-SHA-256 packet signature is **not accepted** for ULPA signing. The packet-signing implementation must use **liboqs ML-DSA-87 (FIPS 204)** through the native/backend signer. No HMAC, passphrase-derived MAC key, Ed25519 downgrade, or silent fallback is permitted.
 
-- The existing SHA-256 JSONL chain remains a chain-integrity mechanism; it is not signer authentication and is not relabelled as a PQC signature.
+- The ULPA JSONL application chain uses BLAKE3; its integrity is not signer authentication and is not relabelled as a PQC signature.
 - Packet signing is detached: canonicalize the packet without a `signature` member, prepend the domain-separation string `ULPA-PACKET-SIGNATURE/1.0\0`, and sign those exact bytes with liboqs `ML-DSA-87`.
 - Signature envelope fields: `schema=ulpa.packet-signature/1.0`, `algorithm=ML-DSA-87`, configured `key_id`, and base64 signature bytes.
 - Verification must use a separately provisioned trusted public key and liboqs verification. Signature presence is never sufficient for VERIFIED.

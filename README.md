@@ -171,6 +171,6 @@ The recovery dump reports `operations.jsonl` as 21 valid JSON records, including
 
 ## Cryptographic hash policy
 
-ULPA application-level invocation and identity-financial ledgers use BLAKE3 for genesis, record chaining, and identity-derived storage paths. The verifier requires an explicit BLAKE3 profile and rejects historical SHA-256 application-ledger records; there is no SHA-256 fallback. Preserve legacy ledger bytes separately; migration requires separate authorization and provenance-preserving verification. SHA-256 is reserved for GitHub Actions/workflow-job and Git object/build provenance checks.
+ULPA application-level invocation and identity-financial ledgers use BLAKE3 for genesis, record chaining, and identity-derived storage paths. New application-ledger entries require an explicit BLAKE3 profile. Existing unversioned BLAKE3 records remain verifiable under their legacy profile. Existing unversioned SHA-256 records are read/verify-only under the named legacy compatibility profile; no new SHA-256 ledger entries are appended. Preserve legacy ledger bytes; do not rewrite or silently migrate them. If the legacy verifier is unavailable, report BLOCKED/UNVERIFIABLE. SHA-256 is reserved solely for exact-byte integrity checks of YAML/YML workflow files; it is not an application-ledger hash or fallback.
 
 GateOne SCAR new-event chains require BLAKE3-512. The inspected event signer remains Ed25519. ML-DSA-87 plus Ed25519 dual-signature SCAR events are NOT_IMPLEMENTED / NOT_VERIFIED; a separate ML-DSA authorization receipt is not equivalent.
