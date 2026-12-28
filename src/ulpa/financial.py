@@ -19,6 +19,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+LEGACY_GENESIS = "0" * 64
+LEGACY_SHA256_PROFILE = "ULPA-FINANCIAL-LEGACY-SHA256-UNVERSIONED-V0"
+BLAKE3_PROFILE = "ULPA-FINANCIAL-BLAKE3-256-V1"
 GENESIS = blake3(b"ULPA-FINANCIAL-LEDGER-GENESIS/2").hexdigest()
 _LOCKS: dict[str, threading.RLock] = {}
 _LOCKS_GUARD = threading.Lock()
@@ -58,6 +61,23 @@ class EvidenceSource(StrEnum):
 
 class FinancialContractError(ValueError):
     pass
+
+
+def _financial_profile(entry: Mapping[str, Any]) -> str:
+    if "hash_profile" not in entry and "hash_algorithm" not in entry:
+        return LEGACY_SHA256_PROFILE
+    if entry.get("hash_algorithm") == "blake3" and entry.get("hash_profile") == BLAKE3_PROFILE:
+        return BLAKE3_PROFILE
+    raise FinancialContractError("unknown or forbidden financial-ledger hash profile")
+
+
+def _financial_entry_hash(body: dict[str, Any], profile: str) -> str:
+    encoded = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    if profile == BLAKE3_PROFILE:
+        return blake3(encoded).hexdigest()
+    if profile == LEGACY_SHA256_PROFILE:
+        return hashlib.sha256(encoded).hexdigest()
+    raise FinancialContractError(f"unsupported financial-ledger hash profile: {profile}")
 
 
 def _identity(value: str) -> str:
@@ -434,8 +454,9 @@ class IdentityFinancialLedger:
                 raise FinancialContractError("duplicate event_id rejected")
             body = event.to_mapping()
             body["hash_algorithm"] = "blake3"
+            body["hash_profile"] = BLAKE3_PROFILE
             body["prev_hash"] = previous
-            digest = blake3(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            digest = _financial_entry_hash(body, BLAKE3_PROFILE)
             entry = {**body, "entry_hash": digest}
             raw = json.dumps(entry, sort_keys=True, separators=(",", ":")).encode() + b"\n"
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -468,30 +489,48 @@ class IdentityFinancialLedger:
         return rows()
 
     def verify(self) -> dict[str, Any]:
-        previous, count = GENESIS, 0
         errors: list[str] = []
+        previous = None
+        active_profile = None
+        count = 0
         try:
-            for number, entry in enumerate(self.iter_entries(), 1):
-                if entry.get("hash_algorithm") != "blake3":
-                    errors.append(f"line {number}: non-BLAKE3 financial ledger record rejected")
-                    break
+            entries = list(self.iter_entries())
+            if not entries:
+                return {"valid": True, "entries": 0, "head_hash": GENESIS, "errors": ()}
+            for number, entry in enumerate(entries, 1):
                 if entry.get("identity_id") != self.identity_id:
                     errors.append(f"line {number}: identity binding mismatch")
                     break
-                if entry.get("hash_algorithm") != "blake3":
-                    errors.append(f"line {number}: non-BLAKE3 financial ledger record rejected")
+                try:
+                    profile = _financial_profile(entry)
+                except FinancialContractError as exc:
+                    errors.append(f"line {number}: {exc}")
                     break
+                if active_profile is None:
+                    previous = LEGACY_GENESIS if profile == LEGACY_SHA256_PROFILE else GENESIS
+                    active_profile = profile
+                elif active_profile == BLAKE3_PROFILE and profile == LEGACY_SHA256_PROFILE:
+                    errors.append(f"line {number}: hash-profile downgrade rejected")
+                    break
+                elif active_profile == LEGACY_SHA256_PROFILE and profile == BLAKE3_PROFILE:
+                    active_profile = BLAKE3_PROFILE
                 digest = entry.get("entry_hash")
                 body = {k: v for k, v in entry.items() if k != "entry_hash"}
-                expected = blake3(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                expected = _financial_entry_hash(body, profile)
                 if entry.get("prev_hash") != previous or digest != expected:
                     errors.append(f"line {number}: chain integrity failure")
                     break
-                FinancialEvent.from_mapping({k: v for k, v in body.items() if k not in {"prev_hash", "hash_algorithm"}})
+                FinancialEvent.from_mapping({
+                    k: v for k, v in body.items()
+                    if k not in {"prev_hash", "hash_algorithm", "hash_profile"}
+                })
                 previous, count = digest, count + 1
         except (OSError, ValueError, KeyError, TypeError) as exc:
             errors.append(f"ledger verification failed: {type(exc).__name__}: {exc}")
+        if previous is None:
+            previous = GENESIS
         return {"valid": not errors, "entries": count, "head_hash": previous, "errors": tuple(errors)}
+
 
 
 def validate_model_temperature(value: Decimal | str | int) -> Decimal:
