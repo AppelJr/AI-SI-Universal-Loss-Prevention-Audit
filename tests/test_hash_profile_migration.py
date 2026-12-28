@@ -89,6 +89,8 @@ class HashProfileMigrationTests(unittest.TestCase):
             currency="USD",
             evidence_class=EvidenceClass.AUTHORITATIVE_SUBSCRIPTION,
             verification_status=VerificationStatus.PENDING,
+            billing_evidence_ref="billing-test-ref",
+            unit="USD minor currency units",
         )
 
     def test_financial_ledger_preserves_legacy_chain_then_appends_blake3(self):
