@@ -123,7 +123,7 @@ class IdentityIsolationTests(unittest.TestCase):
             legacy = {"hash_algorithm": "sha256", "identity_id": IDENTITY_A,
                       "prev_hash": "0" * 64, "entry_hash": "0" * 64}
             ledger.path.parent.mkdir(parents=True, exist_ok=True)
-            ledger.path.write_text(json.dumps(legacy) + "\\n", encoding="utf-8")
+            ledger.path.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
             state = ledger.verify()
             self.assertFalse(state["valid"])
             self.assertIn("non-BLAKE3", " ".join(state["errors"]))
