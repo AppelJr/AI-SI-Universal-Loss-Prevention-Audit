@@ -1,6 +1,7 @@
 """Append-only JSONL hash chain; integrity is not signer or provider authentication."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
