@@ -6,6 +6,7 @@ It never treats estimates as billed expenditure or combines accounting lanes.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
