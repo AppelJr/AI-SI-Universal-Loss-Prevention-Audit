@@ -6,16 +6,22 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from blake3 import blake3
+
 from ulpa.ledger import (
     HashChainLedger,
     _BLAKE3_PROFILE,
+    _LEGACY_BLAKE3_PROFILE,
     _LEGACY_GENESIS,
+    _GENESIS as INVOCATION_GENESIS,
     _canonical,
     _hash,
 )
 from ulpa.financial import (
     BLAKE3_PROFILE,
+    LEGACY_BLAKE3_PROFILE,
     LEGACY_GENESIS,
+    GENESIS as FINANCIAL_GENESIS,
     EvidenceClass,
     FinancialEvent,
     FinancialLane,
@@ -120,6 +126,62 @@ class HashProfileMigrationTests(unittest.TestCase):
             entry = next(iter(ledger.iter_entries()))
             self.assertEqual(entry["hash_algorithm"], "blake3")
             self.assertEqual(entry["hash_profile"], BLAKE3_PROFILE)
+            self.assertTrue(ledger.verify()["valid"])
+
+
+    def test_invocation_ledger_verifies_unversioned_blake3_then_versioned_blake3(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ledger.jsonl"
+            legacy_body = {
+                "event_ref": "legacy-blake3-1",
+                "hash_algorithm": "blake3",
+                "prev_hash": INVOCATION_GENESIS,
+            }
+            legacy_entry = {
+                **legacy_body,
+                "entry_hash": blake3(_canonical(legacy_body)).hexdigest(),
+            }
+            new_body = {
+                "event_ref": "versioned-blake3-2",
+                "hash_algorithm": "blake3",
+                "hash_profile": _BLAKE3_PROFILE,
+                "prev_hash": legacy_entry["entry_hash"],
+            }
+            new_entry = {
+                **new_body,
+                "entry_hash": _hash(new_body, _BLAKE3_PROFILE),
+            }
+            path.write_bytes(
+                _canonical(legacy_entry) + b"\\n" + _canonical(new_entry) + b"\\n"
+            )
+            result = HashChainLedger(path).verify()
+            self.assertTrue(result.valid, result.errors)
+            self.assertEqual(result.entries, 2)
+
+    def test_financial_ledger_verifies_unversioned_blake3_then_versioned_blake3(self):
+        with tempfile.TemporaryDirectory() as directory:
+            identity = "c" * 32
+            ledger = IdentityFinancialLedger(directory, identity)
+            ledger.path.parent.mkdir(parents=True, exist_ok=True)
+            legacy_event = self._event(identity, "legacy-blake3-event")
+            legacy_body = {
+                **legacy_event.to_mapping(),
+                "hash_algorithm": "blake3",
+                "prev_hash": FINANCIAL_GENESIS,
+            }
+            legacy_digest = blake3(
+                json.dumps(legacy_body, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+            legacy_entry = {**legacy_body, "entry_hash": legacy_digest}
+            ledger.path.write_text(
+                json.dumps(legacy_entry, sort_keys=True, separators=(",", ":")) + "\\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(ledger.verify()["valid"])
+
+            ledger.append(self._event(identity, "new-versioned-event"))
+            entries = list(ledger.iter_entries())
+            self.assertEqual(entries[1]["hash_profile"], BLAKE3_PROFILE)
             self.assertTrue(ledger.verify()["valid"])
 
 
