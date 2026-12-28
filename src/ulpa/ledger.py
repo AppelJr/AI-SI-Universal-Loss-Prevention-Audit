@@ -35,7 +35,6 @@ def _canonical(value: dict[str, Any]) -> bytes:
 
 
 def _hash(body: dict[str, Any]) -> str:
-    """Hash canonical application-ledger bytes with BLAKE3 only."""
     return blake3(_canonical(body)).hexdigest()
 
 

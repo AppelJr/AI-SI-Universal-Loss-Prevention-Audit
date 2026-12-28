@@ -435,8 +435,7 @@ class IdentityFinancialLedger:
             body = event.to_mapping()
             body["hash_algorithm"] = "blake3"
             body["prev_hash"] = previous
-            canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
-            digest = blake3(canonical).hexdigest()
+            digest = blake3(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             entry = {**body, "entry_hash": digest}
             raw = json.dumps(entry, sort_keys=True, separators=(",", ":")).encode() + b"\n"
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -479,17 +478,16 @@ class IdentityFinancialLedger:
                 if entry.get("identity_id") != self.identity_id:
                     errors.append(f"line {number}: identity binding mismatch")
                     break
+                if entry.get("hash_algorithm") != "blake3":
+                    errors.append(f"line {number}: non-BLAKE3 financial ledger record rejected")
+                    break
                 digest = entry.get("entry_hash")
                 body = {k: v for k, v in entry.items() if k != "entry_hash"}
-                canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
-                expected = blake3(canonical).hexdigest()
+                expected = blake3(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
                 if entry.get("prev_hash") != previous or digest != expected:
                     errors.append(f"line {number}: chain integrity failure")
                     break
-                FinancialEvent.from_mapping({
-                    k: v for k, v in body.items()
-                    if k not in {"prev_hash", "hash_algorithm"}
-                })
+                FinancialEvent.from_mapping({k: v for k, v in body.items() if k not in {"prev_hash", "hash_algorithm"}})
                 previous, count = digest, count + 1
         except (OSError, ValueError, KeyError, TypeError) as exc:
             errors.append(f"ledger verification failed: {type(exc).__name__}: {exc}")

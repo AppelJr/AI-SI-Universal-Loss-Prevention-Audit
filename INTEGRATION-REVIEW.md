@@ -80,6 +80,6 @@ The tests use local deterministic fixtures only for contract and arithmetic chec
 
 ## Application hash policy reconciliation
 
-The active ULPA invocation ledger and identity-financial ledger now use BLAKE3 for genesis, record hashes, and identity-derived storage paths. The verifier rejects records without the explicit BLAKE3 profile; historical SHA-256 application records are not silently accepted or migrated. Any required legacy preservation must be handled as a separately authorized, offline migration with original bytes and provenance retained. SHA-256 is limited to GitHub Actions/workflow-job and Git object/build provenance uses.
+The ULPA invocation ledger and identity-financial ledger use BLAKE3 for genesis, record hashes, and identity-derived storage paths. Their verifiers reject records without the explicit BLAKE3 profile; historical SHA-256 application records are not silently accepted or migrated. Preserve legacy bytes separately. Any migration requires separate authorization and provenance-preserving verification. SHA-256 is limited to GitHub Actions/workflow-job and Git object/build provenance checks.
 
 GateOne SCAR new-event profile is BLAKE3-512. The currently inspected event signer remains Ed25519. ML-DSA-87 plus Ed25519 dual signing of SCAR events remains NOT_IMPLEMENTED / NOT_VERIFIED; the separate ML-DSA authorization-receipt path does not satisfy that requirement.

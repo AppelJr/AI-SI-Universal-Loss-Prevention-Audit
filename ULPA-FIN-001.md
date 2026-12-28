@@ -9,6 +9,10 @@
 
 The application ledger uses BLAKE3 for its genesis, per-record hash chain, and identity-derived storage path. Non-BLAKE3 application records are rejected; SHA-256 is not a financial-ledger fallback. SHA-256 is reserved for GitHub Actions/workflow-job and Git object/build provenance checks. Historical non-BLAKE3 ledger bytes must be preserved separately; migration requires separate authorization and provenance-preserving verification.
 
+## Cryptographic ledger profile
+
+The application ledger uses BLAKE3 for its genesis, per-record hash chain, and identity-derived storage path. Non-BLAKE3 application records are rejected; SHA-256 is not a financial-ledger fallback. SHA-256 is reserved for GitHub Actions/workflow-job and Git object/build provenance checks. Historical non-BLAKE3 ledger bytes must be preserved separately; migration requires separate authorization and provenance-preserving verification.
+
 ## Non-negotiable invariants
 
 

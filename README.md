@@ -9,11 +9,11 @@ The repository ledger and the separately captured iSH device-signing evidence ar
 
 | Evidence surface | Algorithm / mechanism | Current status | What it establishes |
 |---|---|---|---|
-| ULPA application ledgers (`src/ulpa/ledger.py`, `src/ulpa/financial.py`) | BLAKE3 only; non-BLAKE3 records rejected | Implementation on feature branch; runtime verification NOT_RUN | Ledger continuity relative to the retained chain; not signer identity or provider origin |
-| Device-side SCAR event (`scar-event.json`) | OpenSSH Ed25519, namespace `scar` | OWNER EVIDENCE SUPPLIED — verification and tamper rejection reported from the iSH session | Authenticity/integrity of that specific signed event under the listed trusted signer |
-| Device attribution receipt and final-seal artifacts | Ed25519 / SHA3-512 artifact digests | OWNER EVIDENCE SUPPLIED — owner reports signature verification; supplied excerpt records the manifest and signature-file digests | Evidence limited to those named device artifacts; not proof of ULPA runtime integration |
-| ULPA-to-GateOne signed SCAR adapter (`src/ulpa/attestation.py`, `src/ulpa/runtime.py`) | Sink contract plus independent verifier callback | ENGINEERING INTEGRATION — consume owner-provisioned trust material, connect durable sink, and invoke independent verification | Device signing is owner-complete; runtime persistence and verification are software integration responsibilities |
-| Production provider instrumentation and billing evidence | Provider-specific adapters and authoritative evidence | ENGINEERING INTEGRATION — connect actual provider call sites and authoritative usage/billing evidence | No provider invocation or billed-cost claim is made until those code paths consume authoritative evidence |
+| ULPA application ledgers (`src/ulpa/ledger.py`, `src/ulpa/financial.py`) | BLAKE3-only append-only JSONL hash chains | Implemented on feature branch; runtime verification pending | Ledger continuity and tamper detection relative to retained chain; not signer identity or provider origin |
+| Device-side SCAR event (`scar-event.json`) | OpenSSH Ed25519, namespace `scar` | Signature verification and tamper rejection are evidenced in the supplied iSH transcript | Authenticity/integrity of that specific signed event under the listed trusted signer |
+| Device attribution receipt and final-seal artifacts | Ed25519 / SHA3-512 artifact digests | Reported verified by the owner; the supplied final-seal excerpt includes digests and final status but not the verifier success line | Evidence limited to those named device artifacts; not proof of ULPA runtime integration |
+| ULPA-to-GateOne signed SCAR adapter (`src/ulpa/attestation.py`, `src/ulpa/runtime.py`) | Sink contract plus independent verifier callback | Integration boundary implemented; live durable sink and independent production verifier NOT_RUN / NOT_VERIFIED | No claim that production ULPA invocations currently reach a persistent, owner-rooted signed SCAR ledger |
+| Production provider instrumentation and billing evidence | Provider-specific adapters and authoritative evidence | BLOCKED / NOT_RUN as detailed in the gates below | No production invocation accounting or billing reconciliation claim |
 
 The device-side Ed25519 evidence does **not** replace or upgrade ULPA's BLAKE3 application ledger. Conversely, the ULPA hash-chain description does **not** negate the separately verified device signatures. The two mechanisms serve different purposes and remain separately reported until a live, durable, independently verified adapter connects them.
 
@@ -24,7 +24,7 @@ ULPA identifies and reduces operational loss in AI/software-intelligence workflo
 - Correlate calls with opaque `invocation_ref` and `question_ref` values.
 - Preserve unknowns as unknowns: null is not zero; estimates are not verified measurements.
 - Reconcile evidence at the same granularity as each claim.
-- Record metadata-only events in an append-only BLAKE3 hash chain; reject non-BLAKE3 application records.
+- Record metadata-only events in an append-only BLAKE3 hash chain.
 - Separate provider verification, ledger integrity, and authorization.
 
 ## Loss categories
@@ -171,6 +171,6 @@ The recovery dump reports `operations.jsonl` as 21 valid JSON records, including
 
 ## Cryptographic hash policy
 
-ULPA application-level invocation and identity-financial ledgers use BLAKE3 for genesis, record chaining, and identity-derived storage paths. The verifier requires an explicit BLAKE3 profile and rejects historical SHA-256 application-ledger records; there is no SHA-256 fallback. Preserve any legacy ledger bytes separately and migrate only under a separately authorized, provenance-preserving procedure. SHA-256 is reserved for GitHub Actions/workflow-job and Git object/build provenance checks.
+ULPA application-level invocation and identity-financial ledgers use BLAKE3 for genesis, record chaining, and identity-derived storage paths. The verifier requires an explicit BLAKE3 profile and rejects historical SHA-256 application-ledger records; there is no SHA-256 fallback. Preserve legacy ledger bytes separately; migration requires separate authorization and provenance-preserving verification. SHA-256 is reserved for GitHub Actions/workflow-job and Git object/build provenance checks.
 
 GateOne SCAR new-event chains require BLAKE3-512. The inspected event signer remains Ed25519. ML-DSA-87 plus Ed25519 dual-signature SCAR events are NOT_IMPLEMENTED / NOT_VERIFIED; a separate ML-DSA authorization receipt is not equivalent.

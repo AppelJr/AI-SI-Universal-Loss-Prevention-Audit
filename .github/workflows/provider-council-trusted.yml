@@ -16,7 +16,7 @@ concurrency:
 jobs:
   openai:
     name: OpenAI review
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha && github.event.workflow_run.head_repository.full_name == github.repository
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.pull_requests[0].number != null && github.event.workflow_run.pull_requests[0].head.sha == github.event.workflow_run.head_sha
     runs-on: ${{ fromJSON(vars.OPENAI_RUNNER_LABELS || '["ubuntu-latest"]') }}
     timeout-minutes: 8
     outputs:
@@ -55,8 +55,9 @@ jobs:
         env:
           REVIEW_PROVIDER: openai
           PR_IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
+          ULPA_TRUSTED_REVIEW_CONTEXT: workflow_run
           REVIEW_MODEL: ${{ vars.OPENAI_REVIEW_MODEL || 'gpt-6.3-astra' }}
-          REVIEW_API_KEY: ${{ github.event.workflow_run.head_repository.full_name == github.repository && secrets.OPENAI_PROJ_KEY || '' }}
+          REVIEW_API_KEY: ${{ secrets.OPENAI_PROJ_KEY }}
         run: python scripts/reviewers/provider_review.py
 
   anthropic:
@@ -100,8 +101,9 @@ jobs:
         env:
           REVIEW_PROVIDER: anthropic
           PR_IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
+          ULPA_TRUSTED_REVIEW_CONTEXT: workflow_run
           REVIEW_MODEL: ${{ vars.ANTHROPIC_REVIEW_MODEL }}
-          REVIEW_API_KEY: ${{ github.event.workflow_run.head_repository.full_name == github.repository && secrets.ANTHROPIC_API_KEY || '' }}
+          REVIEW_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python scripts/reviewers/provider_review.py
 
   xai:
@@ -145,8 +147,9 @@ jobs:
         env:
           REVIEW_PROVIDER: xai
           PR_IS_FORK: ${{ github.event.workflow_run.head_repository.full_name != github.repository }}
+          ULPA_TRUSTED_REVIEW_CONTEXT: workflow_run
           REVIEW_MODEL: ${{ vars.XAI_REVIEW_MODEL }}
-          REVIEW_API_KEY: ${{ github.event.workflow_run.head_repository.full_name == github.repository && secrets.XAI_API_KEY || '' }}
+          REVIEW_API_KEY: ${{ secrets.XAI_API_KEY }}
         run: python scripts/reviewers/provider_review.py
 
   duck:

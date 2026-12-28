@@ -11,9 +11,6 @@ dependencies = [
   "blake3>=1.0",
 ]
 
-[project.scripts]
-ulpa-api = "ulpa.http_api:main"
-
 [tool.setuptools]
 package-dir = {"" = "src"}
 

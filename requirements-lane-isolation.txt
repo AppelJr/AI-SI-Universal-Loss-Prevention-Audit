@@ -1,0 +1,2 @@
+# PostgreSQL integration-test dependency for ULPA lane-isolation migrations.
+psycopg[binary]>=3.2,<4

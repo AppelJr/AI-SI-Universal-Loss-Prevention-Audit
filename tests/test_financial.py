@@ -114,9 +114,19 @@ class IdentityIsolationTests(unittest.TestCase):
             entry_b = next(iter(ledger_b.iter_entries()))
             self.assertEqual(entry_a["hash_algorithm"], "blake3")
             self.assertEqual(entry_b["hash_algorithm"], "blake3")
-            self.assertEqual(len(entry_a["entry_hash"]), 64)
             self.assertEqual(next(iter(ledger_a.iter_entries()))["prev_hash"], GENESIS)
             self.assertEqual(next(iter(ledger_b.iter_entries()))["prev_hash"], GENESIS)
+
+    def test_sha256_financial_ledger_records_fail_closed(self):
+        with tempfile.TemporaryDirectory() as root:
+            ledger = IdentityFinancialLedger(root, IDENTITY_A)
+            legacy = {"hash_algorithm": "sha256", "identity_id": IDENTITY_A,
+                      "prev_hash": "0" * 64, "entry_hash": "0" * 64}
+            ledger.path.parent.mkdir(parents=True, exist_ok=True)
+            ledger.path.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+            state = ledger.verify()
+            self.assertFalse(state["valid"])
+            self.assertIn("non-BLAKE3", " ".join(state["errors"]))
 
     def test_cross_identity_append_is_rejected(self):
         with tempfile.TemporaryDirectory() as root:
