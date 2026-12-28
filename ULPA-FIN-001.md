@@ -7,6 +7,9 @@
 
 ## Non-negotiable invariants
 
+0. The application ledger uses BLAKE3 for its genesis, per-record hash chain, and identity-derived storage path. Non-BLAKE3 application records are rejected; SHA-256 is not a financial-ledger fallback. SHA-256 is reserved for GitHub Actions/workflow-job and Git object/build provenance checks.
+
+
 1. Every financial event has exactly one opaque `identity_id`.
 2. Each identity writes to its own ledger path and independent hash-chain genesis. Cross-identity append and reconciliation are rejected. No shared chain, pooling, or cross-identity aggregation API is provided.
 3. Every numeric measure carries an explicit unit, evidence class, and verification status. Binary floating-point values are rejected; decimal arithmetic is exact and monetary amounts use integer minor currency units.
