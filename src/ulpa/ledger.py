@@ -103,7 +103,7 @@ class HashChainLedger:
                     elif entry.get("hash_algorithm") == "blake3" and entry.get("hash_profile") == _BLAKE3_PROFILE:
                         profile = _BLAKE3_PROFILE
                     else:
-                        errors.append(f"line {number}: unknown or forbidden application-ledger hash profile")
+                        errors.append(f"line {number}: non-BLAKE3 or unknown application-ledger hash profile rejected")
                         break
                     if active_profile is None:
                         previous = _LEGACY_GENESIS if profile == _LEGACY_SHA256_PROFILE else _GENESIS
