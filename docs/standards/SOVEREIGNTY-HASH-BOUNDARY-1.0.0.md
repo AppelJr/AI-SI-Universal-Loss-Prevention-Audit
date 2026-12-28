@@ -44,7 +44,7 @@ GitHub run IDs, commit references, and other platform metadata are identifiers/p
 
 Preserve existing records byte-for-byte. Verify each legacy record only under its explicitly declared historical hash profile and canonicalization rules. Known historical SHA3-512 records remain legacy read/verify-only where their owning contract requires that compatibility.
 
-Do not rewrite, relabel, re-hash, or silently migrate historical records. If a required legacy verifier is unavailable, return `BLOCKED`, `UNVERIFIABLE`, or `INSUFFICIENT_EVIDENCE`; never substitute SHA-256 or pretend verification succeeded. Any migration requires a separately authorized, provenance-preserving migration plan and independent verification.
+Do not rewrite, relabel, re-hash, or silently migrate historical records. If a required legacy verifier is unavailable, return `BLOCKED`, `UNVERIFIABLE`, or `INSUFFICIENT_EVIDENCE`; never substitute SHA-256 or pretend verification succeeded. Any migration requires a separately authorized, provenance-preserving migration plan and independent verification. The only SHA-256 application-ledger exception is a read/verify-only compatibility path for already-existing, unversioned ULPA records whose historical SHA-256 format is established by the prior implementation. It must never create or append SHA-256 records and is not a permitted new chain profile.
 
 ## 5. Hashes are not signatures
 
