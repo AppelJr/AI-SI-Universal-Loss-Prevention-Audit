@@ -469,44 +469,31 @@ class IdentityFinancialLedger:
         return rows()
 
     def verify(self) -> dict[str, Any]:
-        previous, count = None, 0
-        blake3_started = False
+        previous, count = GENESIS, 0
         errors: list[str] = []
         try:
             for number, entry in enumerate(self.iter_entries(), 1):
-                algorithm = entry.get("hash_algorithm", "sha256")
-                if algorithm not in {"sha256", "blake3"}:
-                    errors.append(f"line {number}: unsupported hash algorithm")
+                if entry.get("hash_algorithm") != "blake3":
+                    errors.append(f"line {number}: non-BLAKE3 financial ledger record rejected")
                     break
-                if blake3_started and algorithm != "blake3":
-                    errors.append(f"line {number}: hash algorithm downgrade rejected")
-                    break
-                if algorithm == "blake3":
-                    blake3_started = True
-                if previous is None:
-                    previous = _LEGACY_FINANCIAL_GENESIS if algorithm == "sha256" else GENESIS
                 if entry.get("identity_id") != self.identity_id:
                     errors.append(f"line {number}: identity binding mismatch")
                     break
                 digest = entry.get("entry_hash")
                 body = {k: v for k, v in entry.items() if k != "entry_hash"}
                 canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
-                expected = (
-                    blake3(canonical).hexdigest()
-                    if algorithm == "blake3"
-                    else hashlib.sha256(canonical).hexdigest()
-                )
+                expected = blake3(canonical).hexdigest()
                 if entry.get("prev_hash") != previous or digest != expected:
                     errors.append(f"line {number}: chain integrity failure")
                     break
-                FinancialEvent.from_mapping({k: v for k, v in body.items() if k not in {"prev_hash", "hash_algorithm"}})
+                FinancialEvent.from_mapping({
+                    k: v for k, v in body.items()
+                    if k not in {"prev_hash", "hash_algorithm"}
+                })
                 previous, count = digest, count + 1
-            if previous is None:
-                previous = GENESIS
         except (OSError, ValueError, KeyError, TypeError) as exc:
             errors.append(f"ledger verification failed: {type(exc).__name__}: {exc}")
         return {"valid": not errors, "entries": count, "head_hash": previous, "errors": tuple(errors)}
-
 
 
 def validate_model_temperature(value: Decimal | str | int) -> Decimal:
