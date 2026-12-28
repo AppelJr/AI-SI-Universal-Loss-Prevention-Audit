@@ -20,6 +20,7 @@ from ulpa.financial import (
     FinancialLane,
     FinancialMeasure,
     IdentityFinancialLedger,
+    GENESIS,
     VerificationStatus,
     calculate_projected_savings,
     reconcile_identity_event,
@@ -109,8 +110,13 @@ class IdentityIsolationTests(unittest.TestCase):
             self.assertTrue(ledger_b.verify()["valid"])
             self.assertEqual(ledger_a.verify()["entries"], 1)
             self.assertEqual(ledger_b.verify()["entries"], 1)
-            self.assertEqual(next(iter(ledger_a.iter_entries()))["prev_hash"], "0" * 64)
-            self.assertEqual(next(iter(ledger_b.iter_entries()))["prev_hash"], "0" * 64)
+            entry_a = next(iter(ledger_a.iter_entries()))
+            entry_b = next(iter(ledger_b.iter_entries()))
+            self.assertEqual(entry_a["hash_algorithm"], "blake3")
+            self.assertEqual(entry_b["hash_algorithm"], "blake3")
+            self.assertEqual(len(entry_a["entry_hash"]), 64)
+            self.assertEqual(next(iter(ledger_a.iter_entries()))["prev_hash"], GENESIS)
+            self.assertEqual(next(iter(ledger_b.iter_entries()))["prev_hash"], GENESIS)
 
     def test_cross_identity_append_is_rejected(self):
         with tempfile.TemporaryDirectory() as root:
