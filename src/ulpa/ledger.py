@@ -17,6 +17,7 @@ from .pricing import RateCard
 
 _LEGACY_GENESIS = "0" * 64
 _LEGACY_SHA256_PROFILE = "ULPA-LEGACY-SHA256-UNVERSIONED-V0"
+_LEGACY_BLAKE3_PROFILE = "ULPA-LEGACY-BLAKE3-UNVERSIONED-V0"
 _BLAKE3_PROFILE = "ULPA-BLAKE3-256-V1"
 _GENESIS = blake3(b"ULPA-LEDGER-GENESIS/2").hexdigest()
 _LOCK = threading.RLock()
@@ -39,7 +40,7 @@ def _canonical(value: dict[str, Any]) -> bytes:
 
 
 def _hash(body: dict[str, Any], profile: str = _BLAKE3_PROFILE) -> str:
-    if profile == _BLAKE3_PROFILE:
+    if profile in {_BLAKE3_PROFILE, _LEGACY_BLAKE3_PROFILE}:
         return blake3(_canonical(body)).hexdigest()
     if profile == _LEGACY_SHA256_PROFILE:
         return hashlib.sha256(_canonical(body)).hexdigest()
@@ -97,6 +98,8 @@ class HashChainLedger:
                         break
                     if "hash_profile" not in entry and "hash_algorithm" not in entry:
                         profile = _LEGACY_SHA256_PROFILE
+                    elif entry.get("hash_algorithm") == "blake3" and "hash_profile" not in entry:
+                        profile = _LEGACY_BLAKE3_PROFILE
                     elif entry.get("hash_algorithm") == "blake3" and entry.get("hash_profile") == _BLAKE3_PROFILE:
                         profile = _BLAKE3_PROFILE
                     else:
@@ -105,11 +108,16 @@ class HashChainLedger:
                     if active_profile is None:
                         previous = _LEGACY_GENESIS if profile == _LEGACY_SHA256_PROFILE else _GENESIS
                         active_profile = profile
-                    elif active_profile == _BLAKE3_PROFILE and profile == _LEGACY_SHA256_PROFILE:
-                        errors.append(f"line {number}: hash-profile downgrade rejected")
-                        break
-                    elif active_profile == _LEGACY_SHA256_PROFILE and profile == _BLAKE3_PROFILE:
-                        active_profile = _BLAKE3_PROFILE
+                    else:
+                        ranks = {
+                            _LEGACY_SHA256_PROFILE: 0,
+                            _LEGACY_BLAKE3_PROFILE: 1,
+                            _BLAKE3_PROFILE: 2,
+                        }
+                        if ranks[profile] < ranks[active_profile]:
+                            errors.append(f"line {number}: hash-profile downgrade rejected")
+                            break
+                        active_profile = profile
                     digest, prior = entry.get("entry_hash"), entry.get("prev_hash")
                     body = {k: v for k, v in entry.items() if k != "entry_hash"}
                     if prior != previous:
