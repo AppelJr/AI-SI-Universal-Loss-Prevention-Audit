@@ -54,7 +54,7 @@ class TurnCorrelationTests(unittest.TestCase):
         self.assertEqual(entry["turn_sequence"], 7)
         self.assertEqual(entry["billing_status"], "UNVERIFIABLE")
         self.assertIsNone(entry["cost_microunits"])
-        payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash", "hash_algorithm"}}
+        payload = {key: value for key, value in entry.items() if key not in {"prev_hash", "entry_hash", "hash_algorithm", "hash_profile"}}
         parsed = AuditEvent.from_mapping(payload)
         self.assertEqual(parsed.session_ref, session_ref)
         self.assertEqual(parsed.turn_sequence, 7)
