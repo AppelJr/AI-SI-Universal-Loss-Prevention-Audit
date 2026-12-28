@@ -72,7 +72,7 @@ def _financial_profile(entry: Mapping[str, Any]) -> str:
         return LEGACY_BLAKE3_PROFILE
     if entry.get("hash_algorithm") == "blake3" and entry.get("hash_profile") == BLAKE3_PROFILE:
         return BLAKE3_PROFILE
-    raise FinancialContractError("unknown or forbidden financial-ledger hash profile")
+    raise FinancialContractError("non-BLAKE3 or unknown financial-ledger hash profile rejected")
 
 
 def _financial_entry_hash(body: dict[str, Any], profile: str) -> str:
@@ -430,6 +430,35 @@ class IdentityFinancialLedger:
         self.identity_id = _identity(identity_id)
         self.root = Path(root)
         self.path = self.root / "identities" / blake3(identity_id.encode()).hexdigest() / "financial.jsonl"
+        # Preserve a pre-policy SHA-256-derived directory without recomputing
+        # or rewriting that historical locator. Discover it by the bound identity.
+        if not self.path.exists():
+            identities_root = self.root / "identities"
+            matches = []
+            if identities_root.exists():
+                for candidate in identities_root.glob("*/financial.jsonl"):
+                    try:
+                        with candidate.open("rb") as stream:
+                            first_line = stream.readline()
+                        if not first_line.endswith(b"\n"):
+                            raise FinancialContractError(
+                                "existing identity ledger has an incomplete first record"
+                            )
+                        first_entry = json.loads(first_line)
+                        if not isinstance(first_entry, dict) or not isinstance(first_entry.get("identity_id"), str):
+                            raise FinancialContractError(
+                                "existing identity ledger cannot be safely classified"
+                            )
+                        if first_entry.get("identity_id") == self.identity_id:
+                            matches.append(candidate)
+                    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                        raise FinancialContractError(
+                            "existing identity ledger cannot be safely classified; refusing a new path"
+                        ) from exc
+            if len(matches) > 1:
+                raise FinancialContractError("multiple existing ledgers found for the same identity")
+            if matches:
+                self.path = matches[0]
 
     def append(self, event: FinancialEvent) -> dict[str, Any]:
         if not isinstance(event, FinancialEvent):
