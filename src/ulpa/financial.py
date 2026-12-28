@@ -19,7 +19,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-_LEGACY_FINANCIAL_GENESIS = "0" * 64
 GENESIS = blake3(b"ULPA-FINANCIAL-LEDGER-GENESIS/2").hexdigest()
 _LOCKS: dict[str, threading.RLock] = {}
 _LOCKS_GUARD = threading.Lock()
