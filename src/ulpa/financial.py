@@ -472,6 +472,9 @@ class IdentityFinancialLedger:
         errors: list[str] = []
         try:
             for number, entry in enumerate(self.iter_entries(), 1):
+                if entry.get("hash_algorithm") != "blake3":
+                    errors.append(f"line {number}: non-BLAKE3 financial ledger record rejected")
+                    break
                 if entry.get("identity_id") != self.identity_id:
                     errors.append(f"line {number}: identity binding mismatch")
                     break
