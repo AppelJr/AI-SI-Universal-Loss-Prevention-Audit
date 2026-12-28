@@ -22,6 +22,7 @@ from typing import Any, Iterable, Mapping
 
 LEGACY_GENESIS = "0" * 64
 LEGACY_SHA256_PROFILE = "ULPA-FINANCIAL-LEGACY-SHA256-UNVERSIONED-V0"
+LEGACY_BLAKE3_PROFILE = "ULPA-FINANCIAL-LEGACY-BLAKE3-UNVERSIONED-V0"
 BLAKE3_PROFILE = "ULPA-FINANCIAL-BLAKE3-256-V1"
 GENESIS = blake3(b"ULPA-FINANCIAL-LEDGER-GENESIS/2").hexdigest()
 _LOCKS: dict[str, threading.RLock] = {}
@@ -67,6 +68,8 @@ class FinancialContractError(ValueError):
 def _financial_profile(entry: Mapping[str, Any]) -> str:
     if "hash_profile" not in entry and "hash_algorithm" not in entry:
         return LEGACY_SHA256_PROFILE
+    if entry.get("hash_algorithm") == "blake3" and "hash_profile" not in entry:
+        return LEGACY_BLAKE3_PROFILE
     if entry.get("hash_algorithm") == "blake3" and entry.get("hash_profile") == BLAKE3_PROFILE:
         return BLAKE3_PROFILE
     raise FinancialContractError("unknown or forbidden financial-ledger hash profile")
@@ -74,7 +77,7 @@ def _financial_profile(entry: Mapping[str, Any]) -> str:
 
 def _financial_entry_hash(body: dict[str, Any], profile: str) -> str:
     encoded = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
-    if profile == BLAKE3_PROFILE:
+    if profile in {BLAKE3_PROFILE, LEGACY_BLAKE3_PROFILE}:
         return blake3(encoded).hexdigest()
     if profile == LEGACY_SHA256_PROFILE:
         return hashlib.sha256(encoded).hexdigest()
@@ -510,11 +513,16 @@ class IdentityFinancialLedger:
                 if active_profile is None:
                     previous = LEGACY_GENESIS if profile == LEGACY_SHA256_PROFILE else GENESIS
                     active_profile = profile
-                elif active_profile == BLAKE3_PROFILE and profile == LEGACY_SHA256_PROFILE:
-                    errors.append(f"line {number}: hash-profile downgrade rejected")
-                    break
-                elif active_profile == LEGACY_SHA256_PROFILE and profile == BLAKE3_PROFILE:
-                    active_profile = BLAKE3_PROFILE
+                else:
+                    ranks = {
+                        LEGACY_SHA256_PROFILE: 0,
+                        LEGACY_BLAKE3_PROFILE: 1,
+                        BLAKE3_PROFILE: 2,
+                    }
+                    if ranks[profile] < ranks[active_profile]:
+                        errors.append(f"line {number}: hash-profile downgrade rejected")
+                        break
+                    active_profile = profile
                 digest = entry.get("entry_hash")
                 body = {k: v for k, v in entry.items() if k != "entry_hash"}
                 expected = _financial_entry_hash(body, profile)
