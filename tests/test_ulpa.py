@@ -80,7 +80,7 @@ class LedgerTests(unittest.TestCase):
             self.assertTrue(ledger.verify().valid)
 
             legacy = {"hash_algorithm": "sha256", "prev_hash": "0" * 64, "entry_hash": "0" * 64}
-            path.write_text(json.dumps(legacy) + "\\n", encoding="utf-8")
+            path.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
             result = ledger.verify()
             self.assertFalse(result.valid)
             self.assertIn("non-BLAKE3", " ".join(result.errors))
