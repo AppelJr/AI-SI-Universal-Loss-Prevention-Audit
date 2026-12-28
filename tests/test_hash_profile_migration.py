@@ -152,7 +152,7 @@ class HashProfileMigrationTests(unittest.TestCase):
                 "entry_hash": _hash(new_body, _BLAKE3_PROFILE),
             }
             path.write_bytes(
-                _canonical(legacy_entry) + b"\\n" + _canonical(new_entry) + b"\\n"
+                _canonical(legacy_entry) + b"\n + _canonical(new_entry) + b"\n
             )
             result = HashChainLedger(path).verify()
             self.assertTrue(result.valid, result.errors)
@@ -174,7 +174,7 @@ class HashProfileMigrationTests(unittest.TestCase):
             ).hexdigest()
             legacy_entry = {**legacy_body, "entry_hash": legacy_digest}
             ledger.path.write_text(
-                json.dumps(legacy_entry, sort_keys=True, separators=(",", ":")) + "\\n",
+                json.dumps(legacy_entry, sort_keys=True, separators=(",", ":")) + "\n",
                 encoding="utf-8",
             )
             self.assertTrue(ledger.verify()["valid"])
