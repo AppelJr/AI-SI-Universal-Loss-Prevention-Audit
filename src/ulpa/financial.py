@@ -6,11 +6,12 @@ It never treats estimates as billed expenditure or combines accounting lanes.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
 import threading
+
+from blake3 import blake3
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -18,7 +19,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-GENESIS = "0" * 64
+GENESIS = blake3(b"ULPA-FINANCIAL-LEDGER-GENESIS/2").hexdigest()
 _LOCKS: dict[str, threading.RLock] = {}
 _LOCKS_GUARD = threading.Lock()
 MAX_MODEL_TEMPERATURE = Decimal("0.3")
@@ -404,7 +405,7 @@ class IdentityFinancialLedger:
     def __init__(self, root: str | os.PathLike[str], identity_id: str) -> None:
         self.identity_id = _identity(identity_id)
         self.root = Path(root)
-        self.path = self.root / "identities" / hashlib.sha256(identity_id.encode()).hexdigest() / "financial.jsonl"
+        self.path = self.root / "identities" / blake3(identity_id.encode()).hexdigest() / "financial.jsonl"
 
     def append(self, event: FinancialEvent) -> dict[str, Any]:
         if not isinstance(event, FinancialEvent):
@@ -432,8 +433,9 @@ class IdentityFinancialLedger:
             if event.event_id in seen_event_ids:
                 raise FinancialContractError("duplicate event_id rejected")
             body = event.to_mapping()
+            body["hash_algorithm"] = "blake3"
             body["prev_hash"] = previous
-            digest = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            digest = blake3(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             entry = {**body, "entry_hash": digest}
             raw = json.dumps(entry, sort_keys=True, separators=(",", ":")).encode() + b"\n"
             fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -473,13 +475,16 @@ class IdentityFinancialLedger:
                 if entry.get("identity_id") != self.identity_id:
                     errors.append(f"line {number}: identity binding mismatch")
                     break
+                if entry.get("hash_algorithm") != "blake3":
+                    errors.append(f"line {number}: non-BLAKE3 financial ledger record rejected")
+                    break
                 digest = entry.get("entry_hash")
                 body = {k: v for k, v in entry.items() if k != "entry_hash"}
-                expected = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                expected = blake3(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
                 if entry.get("prev_hash") != previous or digest != expected:
                     errors.append(f"line {number}: chain integrity failure")
                     break
-                FinancialEvent.from_mapping({k: v for k, v in body.items() if k != "prev_hash"})
+                FinancialEvent.from_mapping({k: v for k, v in body.items() if k not in {"prev_hash", "hash_algorithm"}})
                 previous, count = digest, count + 1
         except (OSError, ValueError, KeyError, TypeError) as exc:
             errors.append(f"ledger verification failed: {type(exc).__name__}: {exc}")

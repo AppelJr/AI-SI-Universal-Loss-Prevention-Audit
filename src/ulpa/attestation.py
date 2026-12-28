@@ -6,6 +6,7 @@ the SCAR sink. No private keys are stored or generated in this package.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Callable, Mapping, Protocol, runtime_checkable
@@ -24,6 +25,7 @@ class AttestationReceipt:
     reason: str
     sequence: int | None = None
     event_hash: str | None = None
+    hash_algorithm: str | None = None
     signature_present: bool = False
 
 
@@ -99,11 +101,25 @@ def attest_numeric_event(
         sequence = getattr(event, "sequence", None)
         event_hash = getattr(event, "event_hash", None)
         signature = getattr(event, "signature", None)
+        hash_algorithm = getattr(event, "hash_algorithm", None)
         receipt_fields = {
             "sequence": sequence if isinstance(sequence, int) and not isinstance(sequence, bool) else None,
             "event_hash": event_hash if isinstance(event_hash, str) else None,
+            "hash_algorithm": hash_algorithm if isinstance(hash_algorithm, str) else None,
             "signature_present": bool(signature),
         }
+        if hash_algorithm != "BLAKE3-512":
+            return AttestationReceipt(
+                status=AttestationStatus.FAILED,
+                reason="SCAR sink returned an unsupported hash profile; expected BLAKE3-512",
+                **receipt_fields,
+            )
+        if not isinstance(event_hash, str) or re.fullmatch(r"[0-9a-f]{128}", event_hash) is None:
+            return AttestationReceipt(
+                status=AttestationStatus.FAILED,
+                reason="SCAR sink did not return a 512-bit lowercase hexadecimal BLAKE3 digest",
+                **receipt_fields,
+            )
         if not signature:
             return AttestationReceipt(
                 status=AttestationStatus.FAILED,
