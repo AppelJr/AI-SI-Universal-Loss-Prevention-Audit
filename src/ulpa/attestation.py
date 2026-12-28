@@ -6,6 +6,7 @@ the SCAR sink. No private keys are stored or generated in this package.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Callable, Mapping, Protocol, runtime_checkable
@@ -111,6 +112,12 @@ def attest_numeric_event(
             return AttestationReceipt(
                 status=AttestationStatus.FAILED,
                 reason="SCAR sink returned an unsupported hash profile; expected BLAKE3-512",
+                **receipt_fields,
+            )
+        if not isinstance(event_hash, str) or re.fullmatch(r"[0-9a-f]{128}", event_hash) is None:
+            return AttestationReceipt(
+                status=AttestationStatus.FAILED,
+                reason="SCAR sink did not return a 512-bit lowercase hexadecimal BLAKE3 digest",
                 **receipt_fields,
             )
         if not signature:
