@@ -6,7 +6,6 @@ It never treats estimates as billed expenditure or combines accounting lanes.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -407,7 +406,7 @@ class IdentityFinancialLedger:
     def __init__(self, root: str | os.PathLike[str], identity_id: str) -> None:
         self.identity_id = _identity(identity_id)
         self.root = Path(root)
-        self.path = self.root / "identities" / hashlib.sha256(identity_id.encode()).hexdigest() / "financial.jsonl"
+        self.path = self.root / "identities" / blake3(identity_id.encode()).hexdigest() / "financial.jsonl"
 
     def append(self, event: FinancialEvent) -> dict[str, Any]:
         if not isinstance(event, FinancialEvent):
