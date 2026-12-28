@@ -7,7 +7,7 @@
 
 ## Cryptographic ledger profile
 
-The ULPA financial application ledger uses BLAKE3 (the current implementation emits the default 256-bit digest) for its genesis and per-record hash chain. New financial-ledger records use the versioned BLAKE3-256 profile. Existing unversioned SHA-256 records are read/verify-only under the named legacy compatibility profile; no new SHA-256 ledger records may be appended. Preserve historical ledger bytes; do not rewrite or silently migrate them. If the legacy verifier is unavailable, report BLOCKED/UNVERIFIABLE. SHA-256 is otherwise reserved solely for exact-byte integrity checks of YAML/YML workflow files.
+The ULPA financial application ledger uses BLAKE3 (the current implementation emits the default 256-bit digest) for its genesis and per-record hash chain. New financial-ledger records use the versioned BLAKE3-256 profile. Existing unversioned BLAKE3 records remain verifiable under their legacy profile. Existing unversioned SHA-256 records are read/verify-only under the named legacy compatibility profile; no new SHA-256 ledger records may be appended. Preserve historical ledger bytes; do not rewrite or silently migrate them. If the legacy verifier is unavailable, report BLOCKED/UNVERIFIABLE. SHA-256 is otherwise reserved solely for exact-byte integrity checks of YAML/YML workflow files.
 
 ## Non-negotiable invariants
 
