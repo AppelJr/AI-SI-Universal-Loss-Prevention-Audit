@@ -4,7 +4,7 @@
 
 | Component | Location | Responsibility |
 |---|---|---|
-| Numeric hash-chain ledger | `ulpa.HashChainLedger` | Append-only SHA-256 chain of allowlisted invocation metrics |
+| Numeric hash-chain ledger | `ulpa.HashChainLedger` | Append-only BLAKE3-only chain of allowlisted invocation metrics |
 | Runtime recorder | `ulpa.ProviderInvocationRecorder` | Records metadata around actual provider calls |
 | Signed SCAR ledger | GateOne `SCARLedger` / `PersistentSCARLedger` | Device-owned signed audit events |
 | Independent verifier | Device/GateOne integration | Verifies the exact returned SCAR event and signature |
@@ -12,7 +12,7 @@
 ## Required sequence
 
 1. The serving adapter invokes the real provider through `ProviderInvocationRecorder`.
-2. ULPA validates the metadata-only `AuditEvent` and appends it to `HashChainLedger`.
+2. ULPA validates the metadata-only `AuditEvent` and appends it to the BLAKE3-only `HashChainLedger`.
 3. If a signed SCAR sink is configured, ULPA requires an independent `scar_verifier` callback.
 4. The sink appends the allowlisted numeric event.
 5. The verifier validates the exact event returned by the sink against the configured trust root.
@@ -54,8 +54,16 @@ The import path and verifier function above are an integration contract illustra
 | Runtime recorder boundary | Implemented; provider calls still require serving-layer wiring |
 | Signed SCAR append | Conditional on device GateOne installation and RootOfTrust |
 | Independent signature verification | Required callback; not provided by this repository |
-| ML-DSA-87 verification | Must be wired to the actual GateOne verifier and trust root |
+| ML-DSA-87 SCAR event signature | NOT_IMPLEMENTED in inspected sink; authorization receipt is separate |
 | Live provider instrumentation | Not connected by this repository |
 | Production cryptographic attestation | NOT_RUN until device integration executes against real keys and verifier |
 
 Unit tests in this repository validate state transitions and fail-closed behavior. They do not validate ML-DSA, ED25519, GateOne key custody, or a live provider.
+
+
+## Hash profile and signature boundary
+
+- ULPA invocation and identity-financial application ledgers use BLAKE3 only. Non-BLAKE3 records are rejected; no SHA-256 application-ledger fallback exists.
+- GateOne SCAR new-event appends must report `BLAKE3-512`. Historical SHA3-512 entries cannot satisfy a new append.
+- The inspected GateOne SCAR event signer is Ed25519. ML-DSA-87 authorization receipts are separate. ML-DSA-87-primary plus Ed25519-companion SCAR event signing is NOT_IMPLEMENTED / NOT_VERIFIED.
+- SHA-256 remains limited to GitHub Actions/workflow-job and Git object/build provenance checks.
