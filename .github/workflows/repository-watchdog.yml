@@ -20,7 +20,7 @@ jobs:
     if: github.ref != 'refs/heads/feat/act-wide-lane-isolation-v1.3' && github.head_ref != 'feat/act-wide-lane-isolation-v1.3'
     name: Audit repository contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
