@@ -174,3 +174,27 @@ The recovery dump reports `operations.jsonl` as 21 valid JSON records, including
 ULPA application-level invocation and identity-financial ledgers use BLAKE3 for genesis, record chaining, and identity-derived storage paths. New application-ledger entries require an explicit BLAKE3 profile. Existing unversioned BLAKE3 records remain verifiable under their legacy profile. Existing unversioned SHA-256 records are read/verify-only under the named legacy compatibility profile; no new SHA-256 ledger entries are appended. Preserve legacy ledger bytes; do not rewrite or silently migrate them. If the legacy verifier is unavailable, report BLOCKED/UNVERIFIABLE. SHA-256 is reserved solely for exact-byte integrity checks of YAML/YML workflow files; it is not an application-ledger hash or fallback.
 
 GateOne SCAR new-event chains require BLAKE3-512. The inspected event signer remains Ed25519. ML-DSA-87 plus Ed25519 dual-signature SCAR events are NOT_IMPLEMENTED / NOT_VERIFIED; a separate ML-DSA authorization receipt is not equivalent.
+
+
+## SCAR device-signature evidence correction — 2026-12-29
+
+The latest owner-provided iSH evidence reference `device-scar-001` is **SIGNED / ED25519 VERIFIED — PASS**. It is a separate event from the previously documented December 15 device artifacts above; do not merge their hashes or provenance.
+
+- Event timestamp: `2026-12-11T14:03:00Z`.
+- Signature: OpenSSH SSHSIG, Ed25519, namespace `scar`, detached file `event.json.sig`.
+- `ssh-keygen -Y verify -f allowed_signers -I Derek -n scar -s event.json.sig` returned `Good "scar" signature for Derek` (key fingerprint `SHA256:SJnfIL40HIANkOq52twnHOpAkPMvfVTppFPN8hfDRq0`).
+- Exact event-byte SHA-256: `5f871b11155e1c0f3240766b58960213644a63e1cdd99490f0ab5a86c5af8f25`; checksum verification returned `event.json: OK`.
+- Bundle checksum verification returned OK for `event.json`, `event.json.sig`, `allowed_signers`, and `verification.txt`.
+
+| Claim | Correct status for `device-scar-001` |
+|---|---|
+| Ed25519 event signature | **SIGNED / VERIFIED — PASS** |
+| SHA-256 event and bundle integrity | **PASS** |
+| Provider usage / billing measurement | **PENDING_MEASUREMENT** |
+| Persistent SCAR ledger append and read-back | **NOT_ESTABLISHED** |
+| BLAKE3 event hash and chain finalization | **NOT_ESTABLISHED** |
+| Merkle inclusion | **NOT_ESTABLISHED** |
+| ML-DSA-87 signature on this SCAR event | **NOT_ESTABLISHED** |
+| ML-DSA-87 + Ed25519 dual-signature on this SCAR event | **NOT_ESTABLISHED** |
+
+This evidence proves the Ed25519 signature for the named event; it does not prove ULPA runtime instrumentation, invocation-level provider measurement, billing reconciliation, persistent ledger inclusion, BLAKE3 chain finalization, Merkle inclusion, or ML-DSA-87 signing of this event. Do not call this event unsigned or signature-unverified. Do not transfer its signature PASS to the independent ULPA production gates. The transcript was supplied by the owner; this README update does not claim that this repository independently re-ran the terminal verification or appended the event to its ledger.
